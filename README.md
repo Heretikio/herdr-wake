@@ -191,8 +191,8 @@ $ herdr-wake resurrect --prefetch-summaries 20   # make the missing ones for the
 `mods/herdr-wake-sessions/` is a side-panel mod for the Herdr desktop app (`herdr-app`): the closed sessions in one list, newest first, so nobody has to use the command line. It only calls `herdr-wake resurrect`; it reads no transcript itself.
 
 <p>
-  <img src="docs/assets/sessions-panel-list.png" alt="The Sessions panel: closed sessions from this computer and a laptop, each row led by a one-line summary, with the folder under it and its age" width="49%">
-  <img src="docs/assets/sessions-panel-detail.png" alt="One session opened in the panel: its summary, Resume, Fork and Copy buttons, and facts such as branch, duration, cost, changes and pull requests" width="49%">
+  <img src="docs/assets/sessions-panel-list.png" alt="The Sessions panel: two pinned sessions above the list of closed sessions from this computer and a laptop, each row led by its title, with the machine and folder under it and its age" width="49%">
+  <img src="docs/assets/sessions-panel-detail.png" alt="One session opened in the panel: its title and summary, Resume on its machine, Fork, Unpin and Copy buttons, and facts such as branch, duration, cost, changes and pull requests" width="49%">
 </p>
 
 The screenshots use made-up sessions.
