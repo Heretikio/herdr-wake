@@ -1,7 +1,8 @@
 The icons in this folder come from two projects:
 
-- files.svg, terminal.svg, folder.svg, git-fork.svg and refresh.svg (Lucide's rotate-cw)
-  are Lucide icons (https://lucide.dev), under the Lucide license below.
+- files.svg, terminal.svg, folder.svg, git-fork.svg, refresh.svg (Lucide's rotate-cw), pin.svg and
+  pin-off.svg are Lucide icons (https://lucide.dev), under the Lucide license below. pin.svg and
+  pin-off.svg are the copies the Herdr app ships in mods/workspace-chrome/, unchanged.
 - branch.svg is the branch icon the Herdr app ships as mods/workspace-chrome/branch.svg
   (https://github.com/herdrdev/herdr-app), unchanged, under the Apache License 2.0 below.
 

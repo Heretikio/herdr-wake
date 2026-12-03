@@ -6,10 +6,10 @@ import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, 
 import { exec, hc, home, checking, theme, run, focused, spaces, panes, layout, knownAgents, settings,
   props, openOverlay, closeOverlay, notify, shared, setShared } from 'herdr';
 import { normalizeRow, filterSessions, spaceScope, repoFromGit, ago, sessionState, placeFromGit, placeFromPath,
-  spaceFolders, spacePlaces, labelPlace, COPIES, copyValues, cannotResume, canFork, cleanError, parseTicket,
+  spaceFolders, spacePlaces, labelPlace, copyValues, cannotResume, canFork, cleanError, parseTicket,
   validSpaceId, validId, harnessName, ALL_MACHINES, THIS_COMPUTER, parseMachines, loadMachine, remoteArgs, remoteResult,
   withTimeout, mergeRows, rowKey, machineOptions, effectivePick, machineNote, noteLines, guessHome, prefetchCount,
-  placeText, localSpaceId, resumeSpace, headline } from './logic.mjs';
+  placeText, localSpaceId, resumeSpace, headline, PINS, pinList, togglePin, splitPinned, menuItems } from './logic.mjs';
 import { sessionDetail } from './details.js';
 import { segmented, iconButton, placeLine, pickerButton } from './ui.js';
 
@@ -64,7 +64,15 @@ export default class WakeSessions extends View {
     this.bin = null; // the herdr-wake program that answered last
     this.noSummaries = new Set(); // machines whose herdr-wake has no --summary ('' is this computer)
     this.prefetching = new Set(); this.prefetchedAt = new Map(); // by machine ('' is this computer)
+    this.hostName = null; // this computer's name (`hostname -s`), for its rows' place line
+    this.pinHover = null; // the pinned row under the pointer, by row key
     if (checking()) return;
+    cx.spawn(async cx => {
+      try {
+        const r = await exec('hostname', ['-s'], { timeout: 5000 }), name = r.stdout.trim();
+        if (r.code === 0 && name) { this.hostName = name; cx.notify(); }
+      } catch (_e) { /* this computer's rows then show no machine */ }
+    });
     cx.spawn(async cx => {
       try { this.programs = Object.fromEntries((await knownAgents()).map(p => [p.key, p])); cx.notify(); }
       catch (_e) { /* no icons: the rows keep their place for one */ }
@@ -223,9 +231,13 @@ export default class WakeSessions extends View {
     if (s.machine) return placeFromPath(s.cwd, this.remote.get(s.machine)?.home ?? '');
     return this.places[s.cwd] ?? placeFromPath(s.cwd, home());
   }
-  // The place as the list shows it: this computer's spaces name places; another machine's row says
-  // its machine first.
-  label(s, names) { return labelPlace(this.place(s), s.machine ? new Map() : names, s.machine); }
+  // The place as the list shows it: this computer's spaces name places; every row says its machine
+  // first (this computer's by its host name, once known).
+  label(s, names) { return labelPlace(this.place(s), s.machine ? new Map() : names, s.machine ?? this.hostName); }
+  // The pins, kept in shared state so they outlive a restart (the right-click menu writes them too).
+  pins() { return pinList(shared(PINS)); }
+  isPinned(s) { return this.pins().includes(rowKey(s)); }
+  togglePin(s) { setShared(PINS, togglePin(this.pins(), rowKey(s))); }
   // What the scope shows, for filterSessions: This folder is exactly the focused terminal's folder,
   // This space the focused space's repository with its worktrees, or its folder (see spaceScope), All
   // spaces everything (on the machines the picker chose). The first two are the folders of the
@@ -272,8 +284,10 @@ export default class WakeSessions extends View {
       } catch (_e) { /* the row reads "not found" */ }
       if (command && s.machine) command = `on ${s.machine}: ${command}`;
       const where = placeText(this.label(s, spacePlaces(spaces(), panes(), this.places))), about = s.title;
-      openOverlay({ mod: MOD, kind: 'popup', width: 340, height: 26 + COPIES.length * 31 + 12,
-        props: { copyMenu: true, title: about && about !== where ? `${where} · ${about}` : where, values: copyValues(s, command) } });
+      const pinned = this.isPinned(s);
+      openOverlay({ mod: MOD, kind: 'popup', width: 340, height: 26 + menuItems(pinned).length * 31 + 12,
+        props: { copyMenu: true, title: about && about !== where ? `${about} · ${where}` : where, values: copyValues(s, command),
+          pinKey: rowKey(s), pinned } });
     });
   }
   // The machine picker's menu at the pointer: it writes the choice to shared state, which the panel reads.
@@ -283,7 +297,12 @@ export default class WakeSessions extends View {
       props: { machineMenu: true, options, current: this.pick() } });
   }
   choose(item, cx) {
-    const p = props(), value = p.values[item.key];
+    const p = props();
+    if (item.key === 'pin') {
+      if (typeof p.pinKey === 'string') setShared(PINS, togglePin(pinList(shared(PINS)), p.pinKey));
+      closeOverlay(p.overlay); return;
+    }
+    const value = p.values[item.key];
     if (!value) return;
     cx.write_to_clipboard(value);
     closeOverlay(p.overlay);
@@ -308,26 +327,26 @@ export default class WakeSessions extends View {
         .child(div().flex_1().min_w(0).truncate().child(o.label))));
   }
   menu(t) {
-    const p = props(), pick = (i, cx) => this.choose(COPIES[i], cx);
+    const p = props(), items = menuItems(Boolean(p.pinned)), pick = (i, cx) => this.choose(items[i], cx);
     return v_flex().id('copy-menu').track_focus(this.handle).w_full().p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
-        if (e.key === 'down') this.at = (this.at + 1) % COPIES.length;
-        else if (e.key === 'up') this.at = (this.at + COPIES.length - 1) % COPIES.length;
+        if (e.key === 'down') this.at = (this.at + 1) % items.length;
+        else if (e.key === 'up') this.at = (this.at + items.length - 1) % items.length;
         else if (e.key === 'enter') pick(this.at, cx);
         else if (e.key === 'escape') closeOverlay(p.overlay);
         else return;
         cx.notify();
       })
       .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).truncate().child(p.title))
-      .children(COPIES.map((it, i) => {
-        const value = p.values[it.key], off = !value;
+      .children(items.map((it, i) => {
+        const isPin = it.key === 'pin', value = isPin ? '' : p.values[it.key], off = !isPin && !value;
         return h_flex().id(`copy-${it.key}`).h(31).px(8).gap(9).rounded(7).items_center()
           .text_color(off ? t.dim : t.foreground)
           .when(i === this.at && !off, el => el.bg(t.selected))
           .when(!off, el => el.hover(s => s.bg(t.hover)).on_click((_e, cx) => pick(i, cx)))
           .child(svg(`mods/${MOD}/${it.icon}.svg`).size(14).flex_none().text_color(off ? t.dim : t.muted))
           .child(div().flex_none().child(it.label))
-          .child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(value ?? 'not found'));
+          .child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(isPin ? '' : value ?? 'not found'));
       }));
   }
   // Where Resume opens a session: the focused space when it is on the session's machine, else the first
@@ -383,7 +402,11 @@ export default class WakeSessions extends View {
     const f = focused();
     const query = this.input.value();
     const pick = this.pick();
-    const rows = filterSessions(this.rows, query, this.where(), this.repos, pick).filter(s => !this.launched.has(rowKey(s)));
+    // Pinned sessions sit above the list whatever the scope and machine picker say (the filter text
+    // still applies); the list shows the rest.
+    const notLaunched = s => !this.launched.has(rowKey(s));
+    const pinned = splitPinned(filterSessions(this.rows, query, null, this.repos), this.pins()).pinned.filter(notLaunched);
+    const rows = splitPinned(filterSessions(this.rows, query, this.where(), this.repos, pick), this.pins()).rest.filter(notLaunched);
     const count = this.pending ? 'Opening…' : this.loading && !this.rows.length ? '' : `${rows.length} closed`;
     // The card, header and list in the style of Herdr's side panels.
     const card = v_flex().id('wake-sessions-root').size_full().min_h(0).rounded(10).overflow_hidden()
@@ -393,9 +416,11 @@ export default class WakeSessions extends View {
       const s = d.session, space = this.targetSpace(s);
       const place = this.label(s, spacePlaces(spaces(), panes(), this.places));
       const spaceName = space?.name ?? (s.machine ? `new space on ${s.machine}` : undefined);
-      return card.child(sessionDetail(s, { ...d, pending: this.pending, spaceName, place }, t, {
+      const machineName = s.machine ?? this.hostName ?? 'this computer';
+      return card.child(sessionDetail(s, { ...d, pending: this.pending, spaceName, place, machineName, pinned: this.isPinned(s) }, t, {
         back: (_e, cx) => this.back(cx), resume: (_e, cx) => this.launch(s, false, cx),
-        fork: (_e, cx) => this.launch(s, true, cx), copy: (_e, cx) => this.openMenu(s, cx) }));
+        fork: (_e, cx) => this.launch(s, true, cx), copy: (_e, cx) => this.openMenu(s, cx),
+        pin: (_e, _cx) => this.togglePin(s) }));
     }
     // The machine picker shows once Herdr knows another machine; it sits under the scope control (the
     // panel is too narrow for both in one line) and takes the count with it.
@@ -421,6 +446,7 @@ export default class WakeSessions extends View {
         .child(h_flex().h(30).flex_none().px(8).items_center().rounded(8).border_1().border_color(t.border).bg(t.background)
           .child(Input.new(this.input).flex_1().h_full().text_size(12.5).text_color(t.foreground))))
       .when(Boolean(this.error), el => el.child(div().flex_none().px(12).pt(8).text_size(12).text_color(t.blocked).child(this.error)))
+      .when(pinned.length > 0, el => el.child(this.pinnedList(pinned, t)))
       .child(this.list(rows, query, t, cx, pick))
       // Machines that gave no list say why, once and quietly.
       .when(notes.length > 0, el => el.child(v_flex().flex_none().px(12).py(6).gap(2).border_t(1).border_color(t.border)
@@ -456,15 +482,42 @@ export default class WakeSessions extends View {
         .on_item_secondary_click((key, _e, cx) => { if (at[key]) this.openMenu(at[key], cx); }))
       .child(Scrollbar.vertical('history-list').absolute().inset_0());
   }
+  // The pinned sessions, above the list: a plain list (they are few), so a row can carry buttons. A
+  // click opens the session; on hover, ▶ resumes it on its machine at once and the pin unpins it.
+  pinnedList(pinned, t) {
+    const names = spacePlaces(spaces(), panes(), this.places);
+    const tool = (id, child, tip, action) => div().id(id).size(22).flex_none().flex().items_center().justify_center()
+      .rounded(6).cursor_pointer().text_color(t.muted).hover(el => el.bg(t.selected).text_color(t.foreground)).tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); }).child(child);
+    return v_flex().flex_none().px(6).pt(8).pb(4).border_b(1).border_color(t.border)
+      .child(div().px(8).pb(2).text_size(11).text_color(t.dim).child('Pinned'))
+      .child(v_flex().id('pinned-list').max_h(ROW * 4.5).overflow_y_scrollbar()
+        .children(pinned.map(s => {
+          const key = rowKey(s), hovered = this.pinHover === key, why = cannotResume(s);
+          const actions = h_flex().flex_none().gap(2).items_center()
+            .when(!why, el => el.child(tool(`pin-resume-${key}`, div().text_size(11).child('▶'),
+              `Resume on ${s.machine ?? this.hostName ?? 'this computer'}`, cx => this.launch(s, false, cx))))
+            .child(tool(`pin-off-${key}`, svg(`mods/${MOD}/pin-off.svg`).size(13), 'Unpin', _cx => this.togglePin(s)));
+          return div().id(`pinned-${key}`).cursor_pointer()
+            .on_hover((on, cx) => {
+              if (on) this.pinHover = key; else if (this.pinHover === key) this.pinHover = null;
+              cx.notify();
+            })
+            .on_click((_e, cx) => this.open(s, cx))
+            .on_mouse_down('right', (_e, cx) => this.openMenu(s, cx))
+            .child(this.row(s, t, hovered, names, hovered ? actions : null));
+        })));
+  }
   // The row under the pointer, by index in the shown list; -1 when the pointer is elsewhere.
   hoverIndex() {
     if (this.pointerY == null || this.pointerY < 0) return -1;
     return Math.floor((this.pointerY + this.listScroll.offset().y) / ROW);
   }
-  // One row: the agent's icon and what the session was about (its summary, else its title); under it,
-  // small and dim, where it ran ("machine · repo > worktree"); then how long ago and a mark. Drawn
-  // inside the virtual list, so no handlers here (the list has them).
-  row(s, t, hovered = false, names = new Map()) {
+  // One row: the agent's icon and the session's title (else its summary); under it, small and dim,
+  // where it ran ("machine · repo > worktree"); then how long ago and a mark. Drawn inside the virtual
+  // list, so no handlers here (the list has them). `actions`: buttons shown in place of the age (a
+  // pinned row under the pointer).
+  row(s, t, hovered = false, names = new Map(), actions = null) {
     const state = sessionState(s).key;
     const where = placeLine(this.label(s, names), state === 'missing', t, true);
     return h_flex().h(ROW).flex_none().px(8).gap(9).items_center().rounded(8).when(hovered, el => el.bg(t.hover))
@@ -473,7 +526,8 @@ export default class WakeSessions extends View {
           .child(div().flex_none().relative().top(1).child(icon(this.programs[s.program ?? 'claude'], 16, t.foreground)))
           .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(headline(s))))
         .child(div().min_w(0).pl(25).text_size(11.5).child(where)))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(s.activity)))
+      .when(Boolean(actions), el => el.child(actions))
+      .when(!actions, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(s.activity))))
       // Left mid-work: a yellow dot. Otherwise the place stays empty.
       .child(div().size(7).mx(3).flex_none().rounded(4).when(state === 'stopped', el => el.bg(t.ansi3)));
   }

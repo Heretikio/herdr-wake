@@ -105,14 +105,14 @@ export function spacePlaces(allSpaces, allPanes, places) {
 }
 // A session's place as the sidebar names it: "repo > space" when a space is there and isn't named
 // after the repo; otherwise the worktree git or the path gave.
-// `machine`: a row from another machine carries its name, which the place line shows first.
+// `machine`: the name of the machine the session ran on, which the place line shows first.
 export function labelPlace(place, names, machine = null) {
   const name = names.get(placeKey(place)), worktree = Boolean(place.tree);
   const label = name && name !== place.repo ? { repo: place.repo, tree: name, worktree } : { ...place, worktree };
   return machine ? { ...label, machine } : label;
 }
-// The place line as text (the copy menu's title, the tests): "laptop · ~ › repo", the machine only
-// for a row that is not from this computer.
+// The place line as text (the copy menu's title, the tests): "laptop · ~ › repo", the machine when
+// the panel knows its name (this computer's from `hostname -s`).
 export const placeText = ({ machine, repo, tree }) => `${machine ? machine + ' · ' : ''}${repo}${tree ? ` › ${tree}` : ''}`;
 
 // Whether `folder` is `root` or inside it.
@@ -291,13 +291,37 @@ export function machineOptions(machines, notes = new Map()) {
 // The picked machine if it is still a choice, else all.
 export const effectivePick = (pick, machines) =>
   pick === THIS_COMPUTER || (typeof pick === 'string' && machines.includes(pick)) ? pick : ALL_MACHINES;
-// What a row says first: the session's summary (its first sentence when that is enough), else its title.
+// What a row says first: the session's title, else the first sentence of its summary, else the agent.
 export function headline(s) {
+  if (s.title) return s.title;
   const text = typeof s.summary === 'string' ? s.summary.trim().replace(/\s+/g, ' ') : '';
-  if (!text) return s.title || `${harnessName(s)} session`;
+  if (!text) return `${harnessName(s)} session`;
   const first = /^(.{20,}?[.!?])\s/.exec(text);
   return first ? first[1] : text;
 }
+
+// ---- Pins: sessions kept at the top of the panel for a quick resume ----
+
+// The shared key that keeps the pins (persisted by the app): a list of row keys (rowKey), so a pin
+// names the machine as well as the session.
+export const PINS = 'herdr-wake-sessions.pins';
+// The pins as shared state holds them: strings only, each once, at most 200 of them.
+export function pinList(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter(k => typeof k === 'string' && k && k.length <= 200))].slice(0, 200);
+}
+// The pins with `key` added, or removed when it was there.
+export const togglePin = (pins, key) => pins.includes(key) ? pins.filter(k => k !== key) : [...pins, key];
+// The rows split in two, each in the order it came: the pinned ones, and the rest.
+export function splitPinned(rows, pins) {
+  const set = new Set(pins), pinned = [], rest = [];
+  for (const s of rows) (set.has(rowKey(s)) ? pinned : rest).push(s);
+  return { pinned, rest };
+}
+// The right-click menu: the copies, then Pin or Unpin.
+export const menuItems = pinned => [...COPIES,
+  { key: 'pin', label: pinned ? 'Unpin session' : 'Pin session', icon: pinned ? 'pin-off' : 'pin' }];
+
 // The home folder of a machine, guessed from where its sessions ran (/Users/x, /home/x, /root), so a
 // session at home reads "~". '' when nothing says.
 export function guessHome(cwds) {

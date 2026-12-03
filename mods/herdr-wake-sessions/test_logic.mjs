@@ -148,8 +148,10 @@ assert.deepEqual(names(L.filterSessions(same, '', { under: '/proj' }, {})), ['he
 // The picker's choices; a machine that stopped answering falls back to all.
 assert.deepEqual(L.machineOptions(['laptop', 'box1']).map(o => o.key), ['*', '', 'box1', 'laptop']);
 assert.equal(L.machineOptions(['box1'], new Map([['box1', 'offline']]))[2].label, 'box1 (offline)');
-assert.equal(L.headline({ title: 'fix it', summary: 'Fixed the panel row layout. Then more.' }), 'Fixed the panel row layout.');
-assert.equal(L.headline({ title: 'fix it', summary: 'Short. Then the rest of it' }), 'Short. Then the rest of it');
+// The title leads; without one, the summary's first sentence.
+assert.equal(L.headline({ title: 'fix it', summary: 'Fixed the panel row layout. Then more.' }), 'fix it');
+assert.equal(L.headline({ title: '', summary: 'Fixed the panel row layout. Then more.' }), 'Fixed the panel row layout.');
+assert.equal(L.headline({ title: '', summary: 'Short. Then the rest of it' }), 'Short. Then the rest of it');
 assert.equal(L.headline({ title: 'fix it' }), 'fix it');
 assert.equal(L.headline({ title: '', program: 'codex' }), 'Codex session');
 assert.equal(L.effectivePick('box1', ['box1']), 'box1');
@@ -211,3 +213,21 @@ assert.deepEqual(calls[0].slice(0, 6), ['exec', '--on', 'box1', '--timeout', '6'
 assert.deepEqual(calls[0].slice(-4), ['resurrect', '--json', '--limit', '0']);
 assert.equal((await L.loadMachine('bad name', fakeHc, 60)).state, 'unreachable');
 console.log('ok');
+
+
+// ---- Pins ----
+assert.deepEqual(L.pinList(null), []);
+assert.deepEqual(L.pinList(['a', 'a', 3, '', 'box1/b', 'x'.repeat(201)]), ['a', 'box1/b']);
+assert.deepEqual(L.togglePin(['a'], 'box1/b'), ['a', 'box1/b']);
+assert.deepEqual(L.togglePin(['a', 'box1/b'], 'a'), ['box1/b']);
+{
+  // A pin names the machine: the same id on another machine is not pinned.
+  const rows = [{ id: 'a', machine: null }, { id: 'a', machine: 'box1' }, { id: 'b', machine: 'box1' }];
+  const { pinned, rest } = L.splitPinned(rows, ['box1/a', 'b']);
+  assert.deepEqual(pinned, [rows[1]]);
+  assert.deepEqual(rest, [rows[0], rows[2]]);
+}
+assert.deepEqual(L.menuItems(false).map(i => i.key), ['session', 'resume', 'folder', 'pin']);
+assert.equal(L.menuItems(true).at(-1).label, 'Unpin session');
+// Every machine is named on the place line when its name is known, this computer's included.
+assert.equal(L.placeText(L.labelPlace({ repo: 'shop', tree: null }, new Map([['shop\u0000', 'main']]), 'apollo')), 'apollo · shop › main');
