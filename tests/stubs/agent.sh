@@ -1,6 +1,6 @@
 #!/bin/bash
 # Stub coding agent for the integration suite. One script stands in for
-# claude, codex, pi and opencode: the harness installs a launcher per agent
+# claude, codex, pi, opencode and kiro-cli: the harness installs a launcher per agent
 # that starts this file with argv[0] set to the agent's name and STUB_KIND
 # set, so the process looks like the agent to herdr-wake.
 #
@@ -54,6 +54,8 @@ while [ "$i" -lt "$n" ]; do
       id=$(basename "$file" .jsonl) ;;
     opencode:--session)
       resumed=1; i=$((i + 1)); id=${args[$i]} ;;
+    kiro-cli:--resume-id)
+      resumed=1; i=$((i + 1)); id=${args[$i]} ;;
     *)
       flags+=("$a") ;;
   esac
@@ -89,11 +91,17 @@ case "$kind" in
     [ -n "$file" ] || file=$dir/$id.jsonl ;;
   opencode)
     dir=; file= ;;
+  kiro-cli)
+    # Kiro keeps a folder per session under a workspace hash.
+    dir=$HOME/.kiro/sessions/stubhash/$id
+    file=$dir/session.json ;;
 esac
 if [ "$resumed" = 0 ] && [ -n "$file" ]; then
   mkdir -p "$dir"
   if [ "$kind" = codex ]; then
     printf '{"type":"session_meta","payload":{"id":"%s","source":"cli","cwd":"%s"}}\n' "$id" "$cwd" > "$file"
+  elif [ "$kind" = kiro-cli ]; then
+    printf '{"session_id":"%s","status":"idle","workspace_paths":["%s"],"root_paths":["%s"]}\n' "$id" "$cwd" "$cwd" > "$file"
   else
     printf '{"type":"stub","id":"%s"}\n' "$id" > "$file"
   fi
@@ -116,6 +124,14 @@ case "$kind" in
     payload=$(printf '{"reason":"%s","id":"%s","file":"%s","cwd":"%s","argv":%s,"pid":%s}' "$source" "$id" "$file" "$cwd" "$(json_argv ${flags[@]+"${flags[@]}"})" "$$") ;;
   opencode)
     payload=$(printf '{"id":"%s","cwd":"%s","argv":%s,"pid":%s,"major":1}' "$id" "$cwd" "$(json_argv ${flags[@]+"${flags[@]}"})" "$$") ;;
+  kiro-cli)
+    # Kiro fires no SessionStart on --resume-id: a resumed session reports
+    # at its first prompt, which the stub sends at once.
+    if [ "$resumed" = 1 ]; then
+      payload=$(printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"continue"}' "$id" "$cwd")
+    else
+      payload=$(printf '{"session_id":"%s","hook_event_name":"SessionStart","cwd":"%s"}' "$id" "$cwd")
+    fi ;;
 esac
 if [ "$kind" = claude ]; then
   # Claude's own per-process session file, which `herdr-wake adopt` reads.
@@ -124,7 +140,9 @@ if [ "$kind" = claude ]; then
   printf '{"pid":%s,"sessionId":"%s","cwd":"%s","kind":"interactive","entrypoint":"cli"}\n' "$$" "$id" "$cwd" > "$sessions/$$.json"
 fi
 if [ ! -e "$stub/nohook" ]; then
-  printf %s "$payload" | "$hw" hook "$kind" start
+  event=start
+  [ "$kind" = kiro-cli ] && [ "$resumed" = 1 ] && event=prompt
+  printf %s "$payload" | "$hw" hook "$kind" "$event"
 fi
 
 log_start "$@"
@@ -143,7 +161,7 @@ case "$kind" in
     printf '{"session_id":"%s","hook_event_name":"SessionEnd","reason":"prompt_input_exit"}' "$id" | "$hw" hook claude end ;;
   pi | opencode)
     printf '{"id":"%s","signal":false}' "$id" | "$hw" hook "$kind" end ;;
-  codex) ;; # Codex has no end hook: the watcher or the wrapper decides
+  codex | kiro-cli) ;; # no end hook: the watcher or the wrapper decides
 esac
 echo "STUB $kind bye"
 exit 0

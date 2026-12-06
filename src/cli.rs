@@ -882,7 +882,20 @@ fn adoptable(
     p: &platform::ProcInfo,
     env: &BTreeMap<String, String>,
     home: &Path,
+    platform: &dyn platform::Platform,
 ) -> Result<Start, String> {
+    if kind == AgentKind::Kiro {
+        // Kiro's session locks name the pid holding each session.
+        let (session_id, cwd, argv) = agents::kiro::adoptable(platform, p, home)?;
+        return Ok(Start {
+            session_id,
+            session_file: None,
+            cwd,
+            terminal: None,
+            agent_pid: Some(p.pid),
+            argv: Some(argv),
+        });
+    }
     if kind != AgentKind::Claude {
         return Err(format!(
             "needs a restart of the agent to be recorded ({kind} cannot be identified from outside)"
@@ -948,7 +961,7 @@ fn adopt() -> anyhow::Result<i32> {
             println!("{t}: {kind} is already recorded");
             continue;
         }
-        let mut start = match adoptable(kind, &p, &s.env, &s.home) {
+        let mut start = match adoptable(kind, &p, &s.env, &s.home, s.platform.as_ref()) {
             Ok(start) => start,
             Err(why) => {
                 println!("{t}: {kind} {why}");

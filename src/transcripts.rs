@@ -689,7 +689,7 @@ pub fn meta_of(kind: AgentKind, path: &Path, cache: &mut Cache) -> Option<Found>
         AgentKind::Claude => parse_claude as fn(&Path, u64) -> Option<Meta>,
         AgentKind::Codex => parse_codex,
         AgentKind::Pi => parse_pi,
-        AgentKind::OpenCode => return None,
+        AgentKind::OpenCode | AgentKind::Kiro => return None,
     };
     let (meta, mtime_ms) = cache.lookup(path, parse)?;
     Some(Found {

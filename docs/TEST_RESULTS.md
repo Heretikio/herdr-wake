@@ -2,6 +2,17 @@
 
 Dated record of what has actually been run. Newest first. Anything not listed here has not been tested.
 
+## 2026-12-06: Kiro CLI, real sessions through a core stop and start (Linux)
+
+**Machine and versions:** a Linux x86_64 machine (Amazon Linux 2023, systemd user manager with linger on), herdr-core 0.1.23 (updated from 0.1.22 with `hc update` while the sessions ran), Kiro CLI 3.8.1 started through a sandbox launcher (`<launcher> --client kiro-cli --resume`), herdr-wake from this branch, installed with `install` (boot unit enabled).
+
+- `adopt` recorded 12 real Kiro sessions that had been running for up to a day, one per terminal. Two terminals share a folder with another, and one session is a tangent (a fork, with a parent id); each got its own id. Checked by matching each live session lock to its terminal.
+- `hc server stop`, then the boot unit (`systemctl --user restart herdr-wake.service`). herdr-core was back in 3 s and the boot run took 54 s. Every one of the 12 terminals ran `chat --resume-id <its id>` through the launcher set in `programs`, about 1.5 s apart. The one that was mid-turn got `continue` and carried on. No new session was created; every resumed one kept its history and wrote to it.
+- The summary said `12 unconfirmed`: a resumed Kiro sends no hook event until its first prompt, as Codex 0.169 does (see LIMITS.md). Each confirmed at its next prompt.
+- One session's folder was the home folder: Kiro waited at its folder trust prompt ("Trust for home isn't saved"), as Claude Code does in row 5 of the README's matrix, and continued once answered. Until then herdr-core reported no agent status for that terminal.
+- Two plain shell terminals came back as shells, with `restore_screen = true` showing their last screen.
+- Not run: a real reboot (this was a core stop and start), and macOS.
+
 ## 2026-11-26: resurrect and the Sessions panel (herdr-wake 0.2.0)
 
 **Machine and versions:** an Apple silicon Mac (macOS 27.2), herdr-core 0.1.22, herdr-app 0.1.18, Claude Code 2.1.332, Codex CLI 0.169.0, herdr-wake at the 0.2.0 release commit.
