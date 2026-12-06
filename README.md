@@ -96,6 +96,7 @@ Nothing here is labeled "supported" yet: that label needs a pass of the full rea
 | Codex CLI | none set (rules built from Codex source, 2026-11) | `SessionStart` hook in `hooks.json` (approve it once in `/hooks`) | automated tests only (recorded fixtures and a stand-in; the real Codex has never been run with herdr-wake) |
 | Pi | 0.79.4 | extension in `~/.pi/agent/extensions/` | automated tests only (fake host and a stand-in; the real Pi has never been run with herdr-wake) |
 | OpenCode | 2.0.28 for v2 (v1 handled, no floor known) | TUI plugin | automated tests only (fake host and a stand-in; the real OpenCode has never been run with herdr-wake) |
+| Kiro CLI | none set (built against 3.8.1) | `SessionStart` and `UserPromptSubmit` hooks in `~/.kiro/hooks/herdr-wake.json` | 12 real Kiro CLI 3.8.1 sessions resumed through a launcher (one with `continue` for a cut-off turn) after a herdr-core stop and start, Linux x86_64; and 3 real Kiro CLI 3.7.1 sessions the same way on macOS arm64; no real reboot yet |
 
 | Platform | Status | What has run there |
 |---|---|---|
@@ -250,7 +251,7 @@ Terminals are named the way herdr-core names them, for example `t3`.
 - `herdr-wake forget t3` drops the record, so that session is not resumed. The next agent started in `t3` is recorded again.
 - `herdr-wake off t3` switches herdr-wake off for that terminal: it drops the record, and from then on nothing started there is recorded or resumed. `herdr-wake on t3` switches it back on.
 - `herdr-wake resume t3` re-arms a session that failed, so it resumes at the next recovery, and prints the command to run it now. It does not start the agent itself. It also accepts a record shown as `untrusted`: read the command it prints before you rely on it.
-- `herdr-wake adopt` records agents that were already running before you installed. It can do this for Claude Code only; restart Codex, Pi and OpenCode sessions once to record them.
+- `herdr-wake adopt` records agents that were already running before you installed. It can do this for Claude Code and Kiro CLI (from Kiro's session locks); restart Codex, Pi and OpenCode sessions once to record them.
 
 - `herdr-wake resurrect [WORD] [--here | --folder DIR] [--agent NAME] [--limit N] [--json]` lists closed sessions, newest first, `herdr-wake resurrect <number or session id> [--print] [--fork]` brings one back, and `herdr-wake resurrect --summary <session id>` and `--prefetch-summaries <N>` print and make summaries (see [Bring back a closed session](#bring-back-a-closed-session)). It refuses to run as root.
 
@@ -499,7 +500,7 @@ Options:
 
 ### What `doctor` checks
 
-herdr-wake's own `config.toml` (a file that cannot be parsed is a `FAIL` with the parser's message), herdr-core's `shell` setting (present, absolute, the file exists and is executable), the saved real shell, whether core is running and answers, the core version (0.1.16 or newer), kept terminals that have had no program for more than 5 seconds (what a broken `shell` setting looks like), the boot service, `boot.env` and whether its `PATH` covers every recorded agent, then per OS: FileVault, auto-login and when agents will come back (macOS); systemd as PID 1, linger, the user unit, and WSL (Linux). Per agent: Claude's hooks and whether `disableAllHooks` or `allowManagedHooksOnly` blocks them, one informational line on how long Claude keeps transcripts (`cleanupPeriodDays`, 30 days by default; `resurrect` cannot bring back a session whose transcript is deleted), Codex's hook and whether hooks are switched off, Pi's extension, OpenCode's plugin entry. When `pi --version` or `opencode --version` can be read (3 seconds each), a Pi older than 0.79.4 or an OpenCode 2.x older than 2.0.28 is a `warn`; an agent that is not installed gets no version line.
+herdr-wake's own `config.toml` (a file that cannot be parsed is a `FAIL` with the parser's message), herdr-core's `shell` setting (present, absolute, the file exists and is executable), the saved real shell, whether core is running and answers, the core version (0.1.16 or newer), kept terminals that have had no program for more than 5 seconds (what a broken `shell` setting looks like), the boot service, `boot.env` and whether its `PATH` covers every recorded agent, then per OS: FileVault, auto-login and when agents will come back (macOS); systemd as PID 1, linger, the user unit, and WSL (Linux). Per agent: Claude's hooks and whether `disableAllHooks` or `allowManagedHooksOnly` blocks them, one informational line on how long Claude keeps transcripts (`cleanupPeriodDays`, 30 days by default; `resurrect` cannot bring back a session whose transcript is deleted), Codex's hook and whether hooks are switched off, Pi's extension, OpenCode's plugin entry, Kiro CLI's hook file (present and with the prompt hook). When `pi --version` or `opencode --version` can be read (3 seconds each), a Pi older than 0.79.4 or an OpenCode 2.x older than 2.0.28 is a `warn`; an agent that is not installed gets no version line.
 
 The Codex check always ends with a `warn` reminding you to approve the hook in Codex's `/hooks`, because herdr-wake cannot read that approval reliably. If you do not use Codex, ignore it.
 
@@ -517,7 +518,7 @@ Settings live in `~/.config/herdr-wake/config.toml` (or under `$XDG_CONFIG_HOME`
 | `exclude_dirs` | `[]` | Folders (and everything under them) whose sessions are never recorded and never resumed. Absolute paths, or paths starting with `~/`. Whole folder names are compared: `~/private` does not cover `~/private-notes`. |
 | `history_limit` | `500` | How many closed sessions the history journal keeps for `herdr-wake resurrect`. The ones with the oldest activity are removed first. `0` keeps no journal. |
 | `summaries` | `true` | Whether `herdr-wake resurrect --summary` and `--prefetch-summaries` may make summaries with the local `claude` (a little of your Claude usage). `false` stops that; Claude Code's own recaps and summaries made earlier still show. |
-| `programs` | none | A table, by agent name (`claude`, `codex`, `pi`, `opencode`): the program to resume that agent with instead of the one recorded. For agents you start through a wrapper script: the resume goes through it again. An absolute path or one starting with `~/`; owned by you or root, executable, not writable by group or others. The resume command keeps the agent's flags and session, only the program changes. Used only while `config.toml` and its folder are yours alone (not group- or other-writable, not symlinks); `doctor` shows each entry and warns about a name that is not an agent. See [docs/LIMITS.md](docs/LIMITS.md#records). |
+| `programs` | none | A table, by agent name (`claude`, `codex`, `pi`, `opencode`, `kiro-cli`): the program to resume that agent with instead of the one recorded. For agents you start through a wrapper script: the resume goes through it again. An absolute path or one starting with `~/`; owned by you or root, executable, not writable by group or others. The resume command keeps the agent's flags and session, only the program changes. Used only while `config.toml` and its folder are yours alone (not group- or other-writable, not symlinks); `doctor` shows each entry and warns about a name that is not an agent. See [docs/LIMITS.md](docs/LIMITS.md#records). |
 | `real_shell` | written by install | herdr-core's `shell` setting as it was before install, as a list, for example `["/bin/zsh", "-l"]`. herdr-wake hands over to it. When absent, it uses `$SHELL` as a login shell, then `/bin/sh`. Uninstall puts it back. |
 
 Example:
@@ -555,6 +556,7 @@ Environment variables, for unusual setups: `HERDR_WAKE_HC` points `herdr-wake bo
    - Codex: a `SessionStart` hook in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`). Codex runs it only after you approve it once: open Codex, type `/hooks`, trust the herdr-wake hook. The hook command never changes between versions, so the approval holds across upgrades.
    - Pi: `~/.pi/agent/extensions/herdr-wake.ts` (or under `$PI_CODING_AGENT_DIR`).
    - OpenCode: v2 gets `herdr-wake/tui.js` plus a `"./herdr-wake"` entry in `plugins` in `cli.json`; v1 gets `herdr-wake-tui.js` plus an entry in `plugin` in `tui.jsonc`. Both in `~/.config/opencode` (or `$OPENCODE_CONFIG_DIR`). The layout follows the installed version: `opencode --version` 2 or newer means v2. Only when the version cannot be read (OpenCode's folder exists but its program is not on `PATH`) does an existing `cli.json` decide.
+   - Kiro CLI: `~/.kiro/hooks/herdr-wake.json`, a global hook file with a `SessionStart` and a `UserPromptSubmit` hook. Kiro reads hooks only from `~/.kiro/hooks` and from trusted folders' own `.kiro/hooks`.
 4. **The desktop app's Sessions panel**, only when the app is installed (`~/.config/herdr-app`, or `$HERDR_APP_HOME`): the panel's files, built into the binary, are written to `mods/herdr-wake-sessions/` there, each file that differs replaced atomically. Your layout is never touched. Uninstall leaves the panel in place.
 5. **herdr-core's `shell` setting** in `~/.config/herdr-core/config.toml`: set to `["<absolute path>/herdr-wake", "shell"]`. This is done after the hooks, because a `shell` setting that cannot start leaves terminals dead. The path is the one you ran install through, never one that an upgrade removes: if herdr-wake runs from a versioned folder (Homebrew's `Cellar`, a `versions/` folder), install records a symlink to it from your `PATH` or the standard bin folders, and refuses, with an explanation, when there is none.
 6. **The boot service**, which starts at once (so herdr-core starts now if it was not running):
@@ -624,7 +626,7 @@ Many people have built agent resume for Herdr, and herdr-wake borrows from them.
 | Runtime needed | none (one binary) | Node 20 | shell scripts | Python 3.8 | none |
 | Designed to work with no app running | yes | no | yes | no | n/a |
 | Starts herdr-core at boot | yes (on a Mac: at login or with auto-login, or before login with `--before-login`) | no | no | no | n/a |
-| Agents | Claude Code, Codex, Pi, OpenCode | Claude Code; Codex, Droid, Cursor, Pi, omp experimental | Claude Code, Codex, OpenCode 2, Pi | Claude Code, Codex, Grok, Antigravity, Pi, Kiro | 18 agents |
+| Agents | Claude Code, Codex, Pi, OpenCode, Kiro CLI | Claude Code; Codex, Droid, Cursor, Pi, omp experimental | Claude Code, Codex, OpenCode 2, Pi | Claude Code, Codex, Grok, Antigravity, Pi, Kiro | 18 agents |
 | Launch flags on unattended resume | restored, bypass included, opt-out | restored, bypass dropped | restored, bypass included (flag capture on Linux only) | not restored on macOS | not compared |
 
 What is different about herdr-wake: it starts herdr-core at boot, it is a single binary with no runtime, it is built to run with no app open (so reconnecting from the desktop or the phone makes no difference), it treats four agents as first-class, and it publishes a dated reboot-test table and labels everything else untested.
@@ -653,7 +655,7 @@ If herdr-core starts carrying a resume reference itself ([herdr-core #15](https:
 
 **What about a herdr-core restart, not a reboot?** The same path runs: core recreates kept terminals and starts `herdr-wake shell` in each. Stopping and starting herdr-core is exactly what the end-to-end tests do.
 
-**I installed herdr-wake while agents were running. Are they recorded?** Claude Code: run `herdr-wake adopt`. Codex, Pi and OpenCode: restart each once.
+**I installed herdr-wake while agents were running. Are they recorded?** Claude Code and Kiro CLI: run `herdr-wake adopt`. Codex, Pi and OpenCode: restart each once.
 
 **Why does doctor always warn about Codex trust?** herdr-wake cannot read whether you approved its hook in Codex's `/hooks`. If you did, or you do not use Codex, ignore it.
 
