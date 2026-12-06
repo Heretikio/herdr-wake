@@ -319,6 +319,11 @@ fn manual_hint(rec: &Record, agent: &dyn Agent, cfg: &Config, program: Option<&P
             argv.extend(flags);
             argv.extend(["--session".to_string(), rec.session_id.clone()]);
         }
+        AgentKind::Kiro => {
+            argv.push("chat".to_string());
+            argv.extend(flags);
+            argv.extend(["--resume-id".to_string(), rec.session_id.clone()]);
+        }
     }
     manual_command(&rec.cwd, &argv)
 }

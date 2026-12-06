@@ -4,6 +4,10 @@ All notable changes to herdr-wake. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- **Kiro CLI.** A sixth agent adapter, `kiro-cli`. Install writes `~/.kiro/hooks/herdr-wake.json`, a global hook file with a `SessionStart` hook (a new session) and a `UserPromptSubmit` hook (Kiro fires no event on `--resume-id`, so a resumed session records itself at its first prompt; a terminal that already holds a running record of the same session and process costs one label read). A wake runs `kiro-cli chat <flags> --resume-id <id>`, plus the message `continue` when the session was cut off mid-turn: its `session.json` still says `in_progress`, its last turn started and never ended, or it was cancelled less than 15 minutes before the wake (Kiro records an Esc and a SIGHUP the same way, and its Stop hook fires for neither). Launchers that take `--client kiro-cli` are recognised above kiro-cli, so the process whose exit means a quit is the one the shell started; set `programs."kiro-cli"` to resume through the launcher again. Sub-agent sessions and `--no-interactive` runs are not recorded. `adopt` records running sessions from `~/.kiro/sessions/<hash>/<id>/.lock` (pid and boot id) by walking parent pids to the terminal's shell. `doctor` checks the hook file and its prompt hook.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

@@ -14,6 +14,7 @@ use crate::record::{AgentKind, Record};
 
 pub mod claude;
 pub mod codex;
+pub mod kiro;
 pub mod opencode;
 pub mod pi;
 
@@ -174,6 +175,7 @@ pub fn get(kind: AgentKind) -> Box<dyn Agent> {
         AgentKind::Codex => Box::<codex::Codex>::default(),
         AgentKind::Pi => Box::<pi::Pi>::default(),
         AgentKind::OpenCode => Box::<opencode::OpenCode>::default(),
+        AgentKind::Kiro => Box::<kiro::Kiro>::default(),
     }
 }
 
@@ -199,6 +201,9 @@ pub fn identify(p: &ProcInfo) -> Option<AgentKind> {
     }
     if codex::codex_args(p).is_some() {
         return Some(AgentKind::Codex);
+    }
+    if kiro::looks_like_kiro(p) {
+        return Some(AgentKind::Kiro);
     }
     let base = |s: &str| {
         let name = s.rsplit('/').next().unwrap_or(s);

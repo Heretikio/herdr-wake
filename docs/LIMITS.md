@@ -136,6 +136,16 @@ herdr-wake resumes only agents that were running when the machine went down. Tel
 - **v1 minimum version is unknown.** `doctor` warns about an OpenCode 2.x older than 2.0.28 when `opencode --version` can be read, and has no floor for version 1.
 - **The plugin polls** the TUI's route every 500 ms, because OpenCode has no route-change event.
 
+## Kiro CLI
+
+- **No real reboot yet.** Tested on Linux x86_64 with Kiro CLI 3.8.1 by stopping and starting a scratch herdr-core: the session came back with `kiro-cli chat --resume-id <id>`, also through an `sbx run --client kiro-cli` wrapper set in `programs`.
+- **A resumed session is "unconfirmed" until its first prompt.** Kiro sends no hook event on `--resume-id` (SessionStart does not fire); the first event is UserPromptSubmit. The gate waits up to 30 seconds per agent, as for Codex.
+- **Interrupted turns.** Esc and a core stop look the same in Kiro's session files, and the Stop hook fires in neither case. herdr-wake adds `continue` when the session was still in progress, when the last turn started and never ended, or when the last turn was cancelled less than 15 minutes before the resume. An Esc older than that is not continued.
+- **AgentSpawn and SessionEnd never fire** in 3.8.1, so a quit is judged by the watcher: the agent process ended while its shell lives on.
+- **Hooks are global or per trusted folder.** The hook file goes in `~/.kiro/hooks`; Kiro ignores `.kiro/hooks` in folders it does not trust.
+- **`adopt`** finds running sessions from `~/.kiro/sessions/<hash>/<id>/.lock` (pid and boot id), walking parent pids up to the terminal's shell.
+- **herdr-core's own `PATH`** may not include folders like `~/.local/opt/bin`: give `programs."kiro-cli"` an absolute path.
+
 ## macOS
 
 - **Default mode starts at login.** On a Mac without auto-login, agents come back when you log in at the screen, or when the first client starts herdr-core (opening Herdr, the phone app, or `hc` over SSH).

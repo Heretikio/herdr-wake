@@ -357,6 +357,13 @@ fn resolve_bin(kind: AgentKind, p: Option<&ProcInfo>, path: Option<&String>) -> 
         _ => false,
     };
     let bare = || PathBuf::from(kind.as_str());
+    // Kiro is often started through a launcher (`sbx run --client
+    // kiro-cli`), whose executable is not kiro-cli: name kiro-cli itself.
+    if kind == AgentKind::Kiro
+        && p.is_some_and(|p| p.exe.file_name().is_none_or(|n| n != "kiro-cli"))
+    {
+        return on_path.unwrap_or_else(bare);
+    }
     match p {
         Some(p) if p.exe.is_absolute() && !agents::is_interpreter(&p.exe) => match on_path {
             Some(f) if same_file(&f, &p.exe) => f,
