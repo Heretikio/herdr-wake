@@ -17,6 +17,7 @@ use crate::config::Config;
 use crate::paths;
 use crate::platform::{Action, BootOpts};
 
+pub mod app_mod;
 pub mod edits;
 pub mod remote;
 
@@ -272,6 +273,19 @@ pub fn install_with(
             serde_json::to_vec_pretty(&created).context("encoding the created-files list")?;
         crate::private::write(&created_path, &body)
             .with_context(|| format!("writing {}", created_path.display()))?;
+    }
+
+    // The desktop app's Sessions panel, when the app is installed. A failure here is a warning:
+    // the rest of the setup does not depend on it.
+    match app_mod::install(&app_mod::app_home(ctx.env, ctx.home), dry) {
+        Ok(Some((dir, n))) if n > 0 => report.actions.push(Action::new(
+            format!("update the Herdr app's Sessions panel ({n} files)"),
+            Some(dir),
+        )),
+        Ok(_) => {}
+        Err(e) => report.warnings.push(format!(
+            "the Herdr app's Sessions panel was not updated: {e}"
+        )),
     }
 
     // (d) core's shell

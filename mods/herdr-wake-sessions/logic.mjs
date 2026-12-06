@@ -423,3 +423,112 @@ export function modelName(id) {
   const m = /^claude-([a-z]+)-(\d+)-(\d+)\b/.exec(id ?? '');
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : id;
 }
+
+// ---------------------------------------------------------------- tab names
+// A tab with one agent and that agent's session keep one name (see the README). Remembered per tab
+// in shared state: the session, and the tab's and the session's names as last seen.
+export const TABNAMES = 'herdr-wake-sessions.tabnames';
+export const TABNAMES_SEEN = 'herdr-wake-sessions.tabnames-machines';
+const NAME_MAX = 100;
+// Agents whose session can be renamed by typing `/rename <name>`.
+export const RENAMES = new Set(['claude', 'codex']);
+// A name on one line, spaces collapsed, at most NAME_MAX characters; '' for none.
+export const oneLine = text => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+  .split(/\s+/).filter(Boolean).join(' ').slice(0, NAME_MAX).trim();
+// 'argo/t8' -> { machine: 'argo', terminal: 't8' }; 't8' -> { machine: null, terminal: 't8' }.
+export function splitAddress(address) {
+  const a = String(address ?? ''), i = a.indexOf('/');
+  return i < 0 ? { machine: null, terminal: a } : { machine: a.slice(0, i), terminal: a.slice(i + 1) };
+}
+// One machine's `herdr-wake status --json [--names]` as { names, byTerminal: Map(terminal -> session) }.
+// `names`: the call had --names, so a missing name means the session has none.
+export function parseStatus(stdout, names) {
+  const byTerminal = new Map();
+  try {
+    for (const r of JSON.parse(stdout)?.sessions ?? []) {
+      if (typeof r?.terminal !== 'string' || typeof r.session_id !== 'string') continue;
+      byTerminal.set(r.terminal, { agent: r.agent, session: r.session_id, running: r.live === true && r.state === 'running',
+        name: names && typeof r.name === 'string' ? oneLine(r.name) || null : null });
+    }
+  } catch (_e) { /* nothing known */ }
+  return { names, byTerminal };
+}
+// The tabs that hold exactly one agent whose session herdr-wake knows and can rename, from the app's
+// agents() and spaces() and each machine's status (a Map keyed by machine, null for this computer).
+export function tabLinks(agentList, spaceList, statusByMachine) {
+  const tabs = new Map(spaceList.flatMap(sp => sp.tabs ?? []).map(t => [t.id, t]));
+  const perTab = new Map();
+  for (const a of agentList) perTab.set(a.tab, [...(perTab.get(a.tab) ?? []), a]);
+  const links = [];
+  for (const [tabId, list] of perTab) {
+    const tab = tabs.get(tabId);
+    if (!tab || list.length !== 1) continue;
+    const a = list[0], { machine, terminal } = splitAddress(a.address), st = statusByMachine.get(machine);
+    const s = st?.byTerminal.get(terminal);
+    if (!s || !s.running || !RENAMES.has(s.agent)) continue;
+    // Codex keeps made-up names beside chosen ones, so only Claude Code's names count.
+    const knows = st.names && s.agent === 'claude';
+    links.push({ tab: tabId, tabName: tab.named ? oneLine(tab.name) || null : null, address: a.address, machine,
+      status: a.status, agent: s.agent, session: s.session, name: knows ? s.name : null, knows });
+  }
+  return links;
+}
+// What to do for each link: { tab, mem, action } where action is null, { kind: 'tab', name } (rename
+// the tab) or { kind: 'session', name } (type /rename into the agent). `mem` is the tab's memory once
+// the action is done.
+// - First seen (or another session in the tab), after the first run: a name fills the side that has none. Two different
+//   names are both kept, so turning this on never overwrites a name.
+// - Then: the session renamed names the tab; the tab renamed by a person renames the session; both
+//   at once, the session wins.
+// `baseline`: the first run ever (nothing remembered yet) only remembers what it finds, so turning
+// this on types into no running agent and renames no tab.
+export function planTabNames(links, memory, baseline = false) {
+  return links.map(l => {
+    const m = memory?.[l.tab], fresh = !m || m.session !== l.session;
+    const sess = l.knows ? l.name : null, tab = l.tabName;
+    const keep = (t, n) => ({ session: l.session, tab: t ?? null, name: n ?? null, knows: l.knows });
+    const out = (action, mem) => ({ tab: l.tab, address: l.address, mem, action });
+    if (baseline) return out(null, keep(tab, sess));
+    // Names newly known (that machine's herdr-wake was updated): the session's name is taken as it is.
+    if (!fresh && l.knows && m.knows === false) return out(null, keep(tab, sess));
+    if (fresh) {
+      if (sess && !tab) return out({ kind: 'tab', name: sess }, keep(sess, sess));
+      // A Claude Code session whose name herdr-wake could not say (an older one) may have one: kept.
+      if (tab && !sess && (l.knows || l.agent !== 'claude')) return out({ kind: 'session', name: tab }, keep(tab, tab));
+      return out(null, keep(tab, sess));
+    }
+    if (sess && sess !== m.name) return out(tab === sess ? null : { kind: 'tab', name: sess }, keep(sess, sess));
+    if (tab && tab !== m.tab) return out(tab === sess ? null : { kind: 'session', name: tab }, keep(tab, tab));
+    if (tab !== m.tab) return out(null, keep(tab, m.name));
+    return out(null, { ...m, knows: l.knows });
+  });
+}
+// The memory as stored: tab id -> { session, tab, name, at }. Kept to the newest 300 tabs.
+export function tabMemory(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const ok = Object.entries(value).filter(([k, v]) => typeof k === 'string' && v && typeof v.session === 'string');
+  return Object.fromEntries(ok.sort(([, a], [, b]) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 300));
+}
+export const renameCommand = name => `/rename ${oneLine(name)}`;
+
+// ---------------------------------------------------------------- updates
+// The install one-liner, for a machine whose herdr-wake has no `update` command yet.
+export const INSTALL_URL = 'https://github.com/Heretikio/herdr-wake/releases/latest/download/install.sh';
+export const INSTALL_SCRIPT = `curl -fsSL --proto '=https' ${INSTALL_URL} | sh`;
+// '0.2.0' from 'herdr-wake 0.2.0'; null when it is not a version.
+export function versionOf(text) {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(text ?? ''));
+  return m ? `${m[1]}.${m[2]}.${m[3]}` : null;
+}
+// True when version a is newer than b.
+export function newer(a, b) {
+  const pa = versionOf(a)?.split('.').map(Number), pb = versionOf(b)?.split('.').map(Number);
+  if (!pa || !pb) return false;
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i];
+  return false;
+}
+// The machines (null: this computer) whose herdr-wake is older than `latest`, this computer first.
+export function behind(versions, latest) {
+  return [...versions].filter(([, v]) => newer(latest, v)).map(([m]) => m)
+    .sort((a, b) => (a === null ? -1 : b === null ? 1 : a < b ? -1 : 1));
+}

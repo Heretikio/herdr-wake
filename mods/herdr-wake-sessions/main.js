@@ -4,14 +4,16 @@
 import { View, div, image, svg } from 'gpui-kit';
 import { v_flex, h_flex, InputState, Input, Scrollbar, VirtualListScrollHandle, v_virtual_list } from 'gpui-base';
 import { exec, hc, home, checking, theme, run, focused, spaces, panes, layout, knownAgents, settings,
-  props, openOverlay, closeOverlay, notify, shared, setShared } from 'herdr';
+  props, openOverlay, closeOverlay, notify, shared, setShared, agents, window } from 'herdr';
 import { normalizeRow, filterSessions, spaceScope, repoFromGit, ago, sessionState, placeFromGit, placeFromPath,
   spaceFolders, spacePlaces, labelPlace, copyValues, cannotResume, canFork, cleanError, parseTicket,
   validSpaceId, validId, harnessName, ALL_MACHINES, THIS_COMPUTER, parseMachines, loadMachine, remoteArgs, remoteResult,
   withTimeout, mergeRows, rowKey, machineOptions, effectivePick, machineNote, noteLines, guessHome, prefetchCount,
-  placeText, localSpaceId, resumeSpace, headline, PINS, pinList, togglePin, splitPinned, menuItems } from './logic.mjs';
+  placeText, localSpaceId, resumeSpace, headline, PINS, pinList, togglePin, splitPinned, menuItems,
+  TABNAMES, TABNAMES_SEEN, parseStatus, tabLinks, planTabNames, tabMemory, renameCommand, splitAddress,
+  INSTALL_SCRIPT, versionOf, behind } from './logic.mjs';
 import { sessionDetail } from './details.js';
-import { segmented, iconButton, placeLine, pickerButton } from './ui.js';
+import { segmented, iconButton, placeLine, pickerButton, button } from './ui.js';
 
 const MOD = 'herdr-wake-sessions';
 const PANEL = 'herdr-wake-sessions-panel';
@@ -19,6 +21,8 @@ const ROW = 46;
 const PICK = 'herdr-wake-sessions.machine'; // the machine picker's choice, shared with its menu
 const REMOTE_EVERY = 60000; // other machines are asked again this often while the panel is shown
 const SCOPES = [['folder', 'This folder'], ['space', 'This space'], ['all', 'All spaces']];
+const UPDATE_EVERY = 6 * 3600 * 1000; // how often the panel asks whether a newer herdr-wake is out
+const NAMES_EVERY = 30000; // the tab-name copy asks every machine for its sessions' names this often
 
 // A timer for withTimeout from a task's cx (the shell has no setTimeout).
 const afterOf = cx => (ms, callback) => { cx.timer.after(ms, () => callback()); };
@@ -48,6 +52,8 @@ export default class WakeSessions extends View {
       this.at = Math.max(0, (props().options ?? []).findIndex(o => o.key === props().current));
       this.handle = cx.focus_handle(); this.handle.focus(); return;
     }
+    // The copy in the layout's 0 px block (props.sync) draws nothing and keeps tab names in step.
+    if (props()?.sync) { this.initSync(cx); return; }
     this.local = []; this.remote = new Map(); // this computer's rows; machine -> { state, rows?, home? }
     this.inflight = new Set(); this.listingMachines = false; this.remoteAt = 0; this.merged = null;
     this.scope = 'space'; this.scopeChosen = false; this.loading = false; this.loaded = false;
@@ -66,6 +72,7 @@ export default class WakeSessions extends View {
     this.prefetching = new Set(); this.prefetchedAt = new Map(); // by machine ('' is this computer)
     this.hostName = null; // this computer's name (`hostname -s`), for its rows' place line
     this.pinHover = null; // the pinned row under the pointer, by row key
+    this.updates = { latest: null, versions: new Map(), at: 0, checking: false, running: false }; // see checkUpdates
     if (checking()) return;
     cx.spawn(async cx => {
       try {
@@ -78,10 +85,152 @@ export default class WakeSessions extends View {
       catch (_e) { /* no icons: the rows keep their place for one */ }
     });
     this.refresh(cx);
+    this.checkUpdates(cx);
     cx.timer.every(15000, cx => {
       if (!this.visible()) return;
       this.refresh(cx, true);
       if (Date.now() - this.remoteAt > REMOTE_EVERY) this.refreshRemotes(cx);
+      if (Date.now() - this.updates.at > UPDATE_EVERY) this.checkUpdates(cx);
+    });
+  }
+  // ------------------------------------------------------------ tab names (the props.sync copy)
+  // A tab with one Claude Code or Codex agent and that session keep one name: renaming either renames
+  // the other (planTabNames has the rules). The sessions and their `/rename` names come from each
+  // machine's `herdr-wake status --json --names`, asked when an agent's title changes (Claude shows
+  // its name there), when the agents change, and every 30 seconds while the window is shown.
+  initSync(cx) {
+    this.bin = null;
+    this.status = new Map(); // machine (null: here) -> parseStatus result
+    this.asking = new Set(); this.askedAt = new Map(); this.noNames = new Set();
+    this.seen = ''; // the agents and tabs as last reconciled
+    this.titles = new Map(); // agent address -> its terminal title
+    this.sending = new Map(); // address -> when /rename was last typed there
+    if (checking()) return;
+    this.askAll(cx);
+    cx.timer.every(NAMES_EVERY, cx => { if (window()?.visible !== false) this.askAll(cx, true); });
+  }
+  // The machines with an agent in a tab, this computer included.
+  syncMachines() {
+    return [...new Set([null, ...agents().map(a => splitAddress(a.address).machine)])];
+  }
+  askAll(cx, quiet = false) { for (const m of this.syncMachines()) this.askNames(m, cx, quiet); }
+  // One machine's sessions and names. A herdr-wake without --names (older) still says which session
+  // runs where, so tabs can still name Codex sessions there.
+  askNames(machine, cx, quiet = false) {
+    const key = machine ?? '';
+    if (this.asking.has(key) || (quiet && Date.now() - (this.askedAt.get(key) ?? 0) < 3000)) return;
+    this.asking.add(key); this.askedAt.set(key, Date.now());
+    cx.spawn(async cx => {
+      try {
+        const names = !this.noNames.has(key);
+        let r = await this.wakeOn(cx, machine, ['status', '--json', ...(names ? ['--names'] : [])], { timeout: 20000 });
+        if (names && r.code === 2) { this.noNames.add(key); r = await this.wakeOn(cx, machine, ['status', '--json'], { timeout: 20000 }); }
+        if (r.code === 0) this.status.set(machine, parseStatus(r.stdout, !this.noNames.has(key)));
+      } catch (_e) { /* that machine keeps what it said last */ }
+      this.asking.delete(key);
+      this.reconcile(cx);
+    });
+  }
+  // Called on every render of the sync copy (live data changed): asks again where a title changed or
+  // an agent came or went, and reconciles when the agents or tabs differ from last time.
+  syncRender(cx) {
+    if (checking()) return;
+    const list = agents(), changed = new Set();
+    for (const a of list) if (this.titles.get(a.address) !== a.title) changed.add(splitAddress(a.address).machine);
+    if (list.length !== this.titles.size || list.some(a => !this.titles.has(a.address))) for (const a of list) changed.add(splitAddress(a.address).machine);
+    this.titles = new Map(list.map(a => [a.address, a.title]));
+    for (const m of changed) this.askNames(m, cx, true);
+    const seen = JSON.stringify([list.map(a => [a.address, a.tab, a.status]),
+      spaces().flatMap(sp => (sp.tabs ?? []).map(t => [t.id, t.name, t.named]))]);
+    if (seen !== this.seen) { this.seen = seen; this.reconcile(cx); }
+  }
+  reconcile(_cx) {
+    if (checking()) return;
+    // A machine's first run only remembers (see planTabNames); the machines done so are kept in
+    // TABNAMES_SEEN ('' is this computer).
+    const memory = tabMemory(shared(TABNAMES)), next = { ...memory }, now = Date.now();
+    const known = new Set(Array.isArray(shared(TABNAMES_SEEN)) ? shared(TABNAMES_SEEN) : []);
+    const fresh = [...this.status.keys()].map(m => m ?? '').filter(m => !known.has(m));
+    const links = tabLinks(agents(), spaces(), this.status), first = l => fresh.includes(l.machine ?? '');
+    let dirty = false;
+    for (const p of planTabNames(links.filter(first), memory, true)) { next[p.tab] = { ...p.mem, at: now }; dirty = true; }
+    if (fresh.length) setShared(TABNAMES_SEEN, [...known, ...fresh]);
+    for (const p of planTabNames(links.filter(l => !first(l)), memory)) {
+      const commit = () => { next[p.tab] = { ...p.mem, at: now }; dirty = true; };
+      if (!p.action) {
+        const m = memory[p.tab];
+        if (!m || ['session', 'tab', 'name', 'knows'].some(k => m[k] !== p.mem[k])) commit();
+      } else if (p.action.kind === 'tab') {
+        run('tab.rename', { id: p.tab, name: p.action.name }); commit();
+      } else {
+        // Typed only into an agent that is idle or done (not `hc send --if idle`, which refuses a
+        // done one), at most every 20 seconds per terminal; hc holds it while a person has an unsent
+        // draft there. Remembered once it went in.
+        const a = agents().find(x => x.address === p.address);
+        if (!a || !['idle', 'done'].includes(a.status) || now - (this.sending.get(p.address) ?? 0) < 20000) continue;
+        this.sending.set(p.address, now);
+        const mem = p.mem, tab = p.tab;
+        hc(['send', p.address, renameCommand(p.action.name)]).then(r => {
+          if (r.code !== 0) return;
+          setShared(TABNAMES, tabMemory({ ...tabMemory(shared(TABNAMES)), [tab]: { ...mem, at: Date.now() } }));
+        }).catch(() => {});
+      }
+    }
+    if (dirty) setShared(TABNAMES, tabMemory(next));
+  }
+  // ------------------------------------------------------------ updates
+  // Asks this computer's herdr-wake for the latest release (`update --check`) and every machine that
+  // gave a list for its version, at start and every 6 hours. An older herdr-wake here (no `update`)
+  // shows nothing.
+  checkUpdates(cx) {
+    const u = this.updates;
+    if (u.checking || u.running) return;
+    u.checking = true; u.at = Date.now();
+    cx.spawn(async cx => {
+      try {
+        const r = await this.wake(['update', '--check', '--json'], { timeout: 30000 });
+        if (r.code === 0) {
+          const j = JSON.parse(r.stdout);
+          u.latest = versionOf(j.latest); u.versions.set(null, versionOf(j.current));
+        }
+        for (const m of this.answered()) {
+          try {
+            const v = await this.wakeOn(cx, m, ['--version'], { timeout: 15000 });
+            if (v.code === 0 && versionOf(v.stdout)) u.versions.set(m, versionOf(v.stdout));
+          } catch (_e) { /* that machine is left out */ }
+        }
+      } catch (_e) { /* no update check */ }
+      u.checking = false; cx.notify();
+    });
+  }
+  // The machines an Update would update, this computer first.
+  outdated() { return this.updates.latest ? behind(this.updates.versions, this.updates.latest) : []; }
+  // Updates every machine that is behind, one at a time, this computer last: updating it rewrites
+  // this panel, which the app then reloads. Another machine's herdr-wake without `update` runs the
+  // install one-liner instead.
+  runUpdate(cx) {
+    const u = this.updates, list = this.outdated();
+    if (u.running || !list.length) return;
+    u.running = true; cx.notify();
+    cx.spawn(async cx => {
+      const done = [], failed = [];
+      for (const m of [...list.filter(Boolean), ...list.filter(m => m === null)]) {
+        const where = m ?? this.hostName ?? 'this computer';
+        if (m === null) notify({ title: `Updating herdr-wake on ${where}`, body: 'The Sessions panel reloads when it is done.', timeout: 5000 });
+        try {
+          let r = await this.wakeOn(cx, m, ['update'], { timeout: 300000 });
+          if (m && r.code === 2 && /unrecognized subcommand|unexpected argument/.test(r.stderr ?? '')) {
+            r = await hc(['exec', '--on', m, '--timeout', '300', '--', 'sh', '-c', INSTALL_SCRIPT]);
+          }
+          if (r.code === 0) { done.push(where); u.versions.set(m, u.latest); }
+          else failed.push(`${where}: ${cleanError(r.stderr) || `exit ${r.code}`}`);
+        } catch (e) { failed.push(`${where}: ${cleanError(e?.message ?? e)}`); }
+      }
+      u.running = false;
+      notify({ title: failed.length ? 'herdr-wake update: some failed' : `herdr-wake ${u.latest} installed`,
+        body: [done.length ? `Updated: ${done.join(', ')}` : '', ...failed].filter(Boolean).join('\n'),
+        level: failed.length ? 'warning' : 'success', timeout: 8000 });
+      cx.notify();
     });
   }
   // Every row of every machine that answered, newest first (cached until a machine's rows change).
@@ -388,6 +537,7 @@ export default class WakeSessions extends View {
     });
   }
   render(cx) {
+    if (props()?.sync) { this.syncRender(cx); return div(); }
     const t = theme();
     if (props()?.copyMenu) return this.menu(t);
     if (props()?.machineMenu) return this.machineMenu(t);
@@ -436,6 +586,7 @@ export default class WakeSessions extends View {
           .child(segmented('scope', SCOPES, this.scope, (k, cx) => { this.scope = k; this.scopeChosen = true; cx.notify(); }, t))
           .when(!picker, el => el.child(countText))
           .when(picker, el => el.child(div().flex_1()))
+          .when(this.outdated().length > 0 || this.updates.running, el => el.child(this.updateButton(t)))
           .child(iconButton('reload', `mods/${MOD}/refresh.svg`, (_e, cx) => this.refresh(cx), t, this.loading || this.inflight.size > 0)))
         .when(picker, el => el.child(h_flex().h(34).flex_none().px(10).pb(8).gap(8).items_center()
           .child(div().w(150).flex_none().flex()
@@ -451,6 +602,21 @@ export default class WakeSessions extends View {
       // Machines that gave no list say why, once and quietly.
       .when(notes.length > 0, el => el.child(v_flex().flex_none().px(12).py(6).gap(2).border_t(1).border_color(t.border)
         .children(notes.map(text => div().text_size(11).text_color(t.dim).child(text)))));
+  }
+  // "Update" in the header while a newer herdr-wake is out for this computer or a machine; it says
+  // which on hover.
+  // It asks first: a click shows "Confirm update", and only a second click within 6 seconds updates.
+  updateButton(t) {
+    const u = this.updates, names = this.outdated().map(m => m ?? this.hostName ?? 'this computer');
+    if (u.running) return button('update', div().child('Updating…'), () => {}, t, true, 'Updating herdr-wake');
+    const tip = `herdr-wake ${u.latest} is out: update ${names.join(', ')}`;
+    if (Date.now() - (u.confirmAt ?? 0) < 6000) {
+      return button('update', div().child('Confirm update'), (_e, cx) => { u.confirmAt = 0; this.runUpdate(cx); }, t, true).tooltip(tip);
+    }
+    return button('update', div().child('Update'), (_e, cx) => {
+      u.confirmAt = Date.now(); cx.notify();
+      cx.timer.after(6100, cx => cx.notify());
+    }, t, true).tooltip(tip);
   }
   // The list: a virtual list, so hundreds of sessions cost what the visible rows cost.
   list(rows, query, t, cx, pick = ALL_MACHINES) {

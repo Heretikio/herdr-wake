@@ -172,7 +172,18 @@ pub fn assert_real_home_unchanged() {
             "a herdr process from before the suite is gone: {old:?}"
         );
     }
-    for new in now.iter().filter(|p| !baseline().contains(p)) {
+    let new: Vec<&Proc> = now.iter().filter(|p| !baseline().contains(p)).collect();
+    // A short-lived client (`hc exec`, `hc send`: the desktop app's mods run
+    // them all the time) is gone a moment later; what the suite could leak
+    // is a server, which stays. So only what is still there after a pause
+    // counts.
+    let later = if new.is_empty() {
+        Vec::new()
+    } else {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        herdr_procs()
+    };
+    for new in new.into_iter().filter(|p| later.contains(p)) {
         // A process that exited meanwhile, or whose environment cannot be
         // read, is not evidence either way.
         if let Some(home) = home_of(new.0) {

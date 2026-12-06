@@ -188,7 +188,7 @@ $ herdr-wake resurrect --prefetch-summaries 20   # make the missing ones for the
 
 ### The Sessions panel (Herdr desktop app)
 
-`mods/herdr-wake-sessions/` is a side-panel mod for the Herdr desktop app (`herdr-app`): the closed sessions in one list, newest first, so nobody has to use the command line. It only calls `herdr-wake resurrect`; it reads no transcript itself.
+`mods/herdr-wake-sessions/` is a side-panel mod for the Herdr desktop app (`herdr-app`): the closed sessions in one list, newest first, so nobody has to use the command line. It also keeps tab names and session names the same, and updates herdr-wake from the window. It only calls herdr-wake (`resurrect`, `status`, `update`); it reads no transcript itself.
 
 <p>
   <img src="docs/assets/sessions-panel-list.png" alt="The Sessions panel: two pinned sessions above the list of closed sessions from this computer and a laptop, each row led by its title, with the machine and folder under it and its age" width="49%">
@@ -201,16 +201,17 @@ The screenshots use made-up sessions.
 - **Machines.** The panel lists the closed sessions of every Herdr machine, not only this computer. Each connected machine of `hc machine ls` is asked in parallel, on its own, with `hc exec --on <machine>` running that machine's `herdr-wake resurrect --json --limit 0` (the remote `~/.local/bin/herdr-wake` first, then its `PATH`; the machine name must be letters, digits, `-`, `_` or `.`, and it and every other value go in an argument list, never into a shell string). Each call gets 15 seconds; a slow or failing machine only leaves a quiet line in the list footer ("laptop: herdr-wake with resurrect not installed", "no answer in 15 s", "offline", "not reachable"; machines with the same line share it) and never an error banner or a delay for the others. Each machine's answer is kept in the panel and asked again once a minute while the panel is shown, and by the reload button or when the panel opens. When Herdr knows another machine, the header shows a machine picker under the scope switch: All machines, This computer, then each machine, with the reason after the name of one that gave no list (the choice is remembered). Every row starts its place line with its machine (`laptop · ~ › repo`), the filter text also matches the machine name, and the session's facts show the machine. This folder and This space stay with the machine of the focused space (that machine's folders and sessions only; git is not run on other machines, so a space there is its folder); All spaces covers the machines the picker chose. The count is the rows shown.
 - **Pins.** Pin a session from its view (Pin) or a right-click on its row (Pin session). Pinned sessions sit in a Pinned group above the list, whatever the scope and machine picker say (the filter text still applies), newest first. On hover a pinned row shows ▶, which resumes it at once on the machine it ran on, and an unpin button. A pin names the machine and the session id (`machine/id`, the id alone on this computer) and is kept in the app's shared state (`herdr-wake-sessions.pins`), so it survives a restart. A pinned session that is running again leaves the group until it closes.
 - **Resume** runs `herdr-wake resurrect --id <ID> --space <focused space> --ticket`, then opens a tab named after the title, in the session's folder, in the focused space, running the ticket. For a session from another machine the same two steps are done on that machine (`hc exec --on`), in the focused space when it is on that machine, else that machine's first space (its id without the `machine/` prefix goes to `--space`); a machine with no space gets one named after it, whose first tab runs the ticket. A tab in a space on a machine starts its terminal there. Summaries (`--summary`, and the background `--prefetch-summaries`: the newest 60 on this computer, 20 per other machine, because each costs that machine's Claude usage) also run on the session's own machine. Any refusal from herdr-wake (folder missing, session running, unsafe folder, and so on) is shown in the panel. The button names the machine (`▶ Resume on laptop`) and the view says which space it opens in. **Fork** does the same for a Claude Code session as a copy. **Copy** (or a right-click on a row) copies the session id, the resume command (`herdr-wake resurrect --id <ID> --print`) or the folder; for a session from another machine the resume command is the one that machine's herdr-wake prints, headed `on <machine>: `.
-- **Install.** Copy the folder, then make your own copies of the layout and tab bar as the [herdr-sessions](https://github.com/inlet/herdr-sessions) README describes (an existing custom layout is edited, not replaced):
+- **Tab names.** A tab that holds one Claude Code or Codex agent and that agent's session keep one name. Rename the tab and `/rename <name>` is typed into the agent once it is idle or done (herdr-core holds it while you have an unsent draft there); `/rename` the session and the tab takes the name. A new session in a named tab takes the tab's name, and a named session in an unnamed tab names it. When the tab and the session already have different names, both are kept until one of them changes; when both change at once, the session's name wins. The very first run on each machine only notes the names it finds, so turning this on types into no running agent and renames no tab. Session names come from `herdr-wake status --json --names` on the agent's machine: Claude Code's own `/rename` names, read from the end of its transcript as it grows. Codex keeps the names it makes up itself next to the ones you choose, so a Codex session takes its name from the tab but never names it. Tabs with two agents, Pi and OpenCode are left alone. What it last saw per tab is kept in the app's shared state (`herdr-wake-sessions.tabnames`). It runs in a second, invisible copy of the panel that sits in a 0 px block of the layout (below), so it works whether or not the panel is open; remove that block to turn it off.
+- **Updates.** Once at start and every 6 hours the panel asks this computer's herdr-wake whether a newer release is out (`herdr-wake update --check`) and every other machine for its version. When one is behind, the header shows **Update**, naming the machines on hover. Click it, then **Confirm update** within 6 seconds: each machine is updated in turn with its own `herdr-wake update` (the install one-liner on a machine whose herdr-wake is older than 0.3.0), this computer last, because updating it rewrites this panel and the app then reloads it. A notification says what was updated and what failed.
+- **Install.** `herdr-wake install` (which the install one-liner and `herdr-wake update` run) writes the panel to `~/.config/herdr-app/mods/herdr-wake-sessions/` when the desktop app is installed, so the panel always matches the binary. From a checkout, `cp -R mods/herdr-wake-sessions ~/.config/herdr-app/mods/` does the same. Then make your own copies of the layout and tab bar as the [herdr-sessions](https://github.com/inlet/herdr-sessions) README describes (an existing custom layout is edited, not replaced):
 
   ```sh
-  cp -R mods/herdr-wake-sessions ~/.config/herdr-app/mods/
   herdr-app check ~/.config/herdr-app/mods/herdr-wake-sessions
   herdr-app do mod.clone '{"name":"tabs","as":"my-tabs"}'
   ```
 
-  In your layout file, set the `tabs` block's content to `{ "mod": "my-tabs" }` and add `{ "id": "herdr-wake-sessions-panel", "type": "block", "content": { "mod": "herdr-wake-sessions" } }` to the children of the `panel-body` stack. In `my-tabs/main.js`, add `"herdr-wake-sessions-panel"` to the `enabled` list and `.child(panelButton("herdr-wake-sessions-panel", "Sessions", "mods/herdr-wake-sessions/history.svg"))` after the Changes button. The block id and the mod folder name are part of the paths, so keep them.
-- **Needs** `herdr-wake` at `~/.local/bin/herdr-wake` (or on the app's `PATH`) and `git` on this computer. Another machine needs herdr-wake 0.2.0 or later for its sessions to show (0.1.x has no `resurrect`; the picker says so); the panel installs nothing there and reads nothing on it besides what `resurrect --json` prints. `node mods/herdr-wake-sessions/test_logic.mjs` runs the panel's own tests. The look and parts of the code are adapted from [herdr-sessions](https://github.com/inlet/herdr-sessions) (MIT, see `mods/herdr-wake-sessions/LICENSE-THIRD-PARTY` and `ICONS-LICENSE.txt`).
+  In your layout file, set the `tabs` block's content to `{ "mod": "my-tabs" }` and add `{ "id": "herdr-wake-sessions-panel", "type": "block", "content": { "mod": "herdr-wake-sessions" } }` to the children of the `panel-body` stack. For tab names, also add `{ "id": "herdr-wake-sync", "type": "block", "content": { "mod": "herdr-wake-sessions", "props": { "sync": true } }, "size": { "px": 0 } }` to a column that is always shown (after the `tabs` block of the `work` column, for example). In `my-tabs/main.js`, add `"herdr-wake-sessions-panel"` to the `enabled` list and `.child(panelButton("herdr-wake-sessions-panel", "Sessions", "mods/herdr-wake-sessions/history.svg"))` after the Changes button. The block id and the mod folder name are part of the paths, so keep them.
+- **Needs** `herdr-wake` at `~/.local/bin/herdr-wake` (or on the app's `PATH`) and `git` on this computer. Another machine needs herdr-wake 0.2.0 or later for its sessions to show (0.1.x has no `resurrect`; the picker says so). The panel installs nothing on another machine unless you confirm an update, and reads nothing there besides what `resurrect --json`, `status --json` and `--version` print. `node mods/herdr-wake-sessions/test_logic.mjs` runs the panel's own tests. The look and parts of the code are adapted from [herdr-sessions](https://github.com/inlet/herdr-sessions) (MIT, see `mods/herdr-wake-sessions/LICENSE-THIRD-PARTY` and `ICONS-LICENSE.txt`).
 
 ## Commands
 
@@ -231,6 +232,7 @@ Commands:
   resume     Let a failed session resume again, and print the command to run it now
   adopt      Record agents that were already running before herdr-wake was installed
   resurrect  List closed agent sessions and bring one back in a new terminal
+  update     Update herdr-wake, and the desktop app's Sessions panel, to the latest release
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -242,7 +244,8 @@ Terminals are named the way herdr-core names them, for example `t3`.
 
 - `herdr-wake install [--before-login] [--dry-run] [--host NAME]` sets everything up (see [What install changes](#what-install-changes)). `--host` copies this binary to an SSH host and runs install there; the host must have the same OS and CPU.
 - `herdr-wake uninstall [--dry-run]` undoes install.
-- `herdr-wake status [--json]` lists recorded sessions and the last boot summary. It never starts herdr-core. States: `running`, `ended` (you quit it), `failed: <reason>`, `untrusted` (the label does not match herdr-wake's local copy, so it is not resumed) and `off`.
+- `herdr-wake update [--check [--json]]` installs the latest release when it is newer: it downloads that release's `install.sh` and runs it for the folder this herdr-wake is in (a Homebrew copy is left to Homebrew). `--check` only says whether there is one.
+- `herdr-wake status [--json [--names]]` lists recorded sessions and the last boot summary. `--names` adds each running Claude Code session's `/rename` name (`name`), read incrementally with a private cache in `~/.local/state/herdr-wake/names.json`. It never starts herdr-core. States: `running`, `ended` (you quit it), `failed: <reason>`, `untrusted` (the label does not match herdr-wake's local copy, so it is not resumed) and `off`.
 - `herdr-wake doctor [--json]` checks the setup, prints `ok`, `warn` or `FAIL` per check with a `fix:` line, and exits 1 when a check fails. It never starts herdr-core.
 - `herdr-wake forget t3` drops the record, so that session is not resumed. The next agent started in `t3` is recorded again.
 - `herdr-wake off t3` switches herdr-wake off for that terminal: it drops the record, and from then on nothing started there is recorded or resumed. `herdr-wake on t3` switches it back on.
@@ -307,6 +310,9 @@ Usage: herdr-wake status [OPTIONS]
 Options:
       --json
           Print JSON instead of a table
+
+      --names
+          With --json: add each running Claude Code session's `/rename` name ("name", null when it has none), for the desktop app's tab names
 
   -h, --help
           Print help (see a summary with '-h')
@@ -470,6 +476,25 @@ Options:
           Print help (see a summary with '-h')
 ```
 
+```
+$ herdr-wake update --help
+Update herdr-wake, and the desktop app's Sessions panel, to the latest release.
+
+Asks GitHub for the latest release. When it is newer, downloads that release's install.sh and runs it for the folder this herdr-wake is in: it checks the download's SHA-256, replaces the binary and runs `herdr-wake install` again, which also updates the panel when the app is installed. A copy installed by a package manager (Homebrew) is left to it. --check only says whether there is a newer release. HERDR_WAKE_REPO=owner/repo asks another repository. Run it as your own user, never as root.
+
+Usage: herdr-wake update [OPTIONS]
+
+Options:
+      --check
+          Only say whether there is a newer release (exit 0 either way)
+
+      --json
+          With --check: print {current, latest, update_available} as JSON
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
 </details>
 
 ### What `doctor` checks
@@ -530,8 +555,9 @@ Environment variables, for unusual setups: `HERDR_WAKE_HC` points `herdr-wake bo
    - Codex: a `SessionStart` hook in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`). Codex runs it only after you approve it once: open Codex, type `/hooks`, trust the herdr-wake hook. The hook command never changes between versions, so the approval holds across upgrades.
    - Pi: `~/.pi/agent/extensions/herdr-wake.ts` (or under `$PI_CODING_AGENT_DIR`).
    - OpenCode: v2 gets `herdr-wake/tui.js` plus a `"./herdr-wake"` entry in `plugins` in `cli.json`; v1 gets `herdr-wake-tui.js` plus an entry in `plugin` in `tui.jsonc`. Both in `~/.config/opencode` (or `$OPENCODE_CONFIG_DIR`). The layout follows the installed version: `opencode --version` 2 or newer means v2. Only when the version cannot be read (OpenCode's folder exists but its program is not on `PATH`) does an existing `cli.json` decide.
-4. **herdr-core's `shell` setting** in `~/.config/herdr-core/config.toml`: set to `["<absolute path>/herdr-wake", "shell"]`. This is done after the hooks, because a `shell` setting that cannot start leaves terminals dead. The path is the one you ran install through, never one that an upgrade removes: if herdr-wake runs from a versioned folder (Homebrew's `Cellar`, a `versions/` folder), install records a symlink to it from your `PATH` or the standard bin folders, and refuses, with an explanation, when there is none.
-5. **The boot service**, which starts at once (so herdr-core starts now if it was not running):
+4. **The desktop app's Sessions panel**, only when the app is installed (`~/.config/herdr-app`, or `$HERDR_APP_HOME`): the panel's files, built into the binary, are written to `mods/herdr-wake-sessions/` there, each file that differs replaced atomically. Your layout is never touched. Uninstall leaves the panel in place.
+5. **herdr-core's `shell` setting** in `~/.config/herdr-core/config.toml`: set to `["<absolute path>/herdr-wake", "shell"]`. This is done after the hooks, because a `shell` setting that cannot start leaves terminals dead. The path is the one you ran install through, never one that an upgrade removes: if herdr-wake runs from a versioned folder (Homebrew's `Cellar`, a `versions/` folder), install records a symlink to it from your `PATH` or the standard bin folders, and refuses, with an explanation, when there is none.
+6. **The boot service**, which starts at once (so herdr-core starts now if it was not running):
    - macOS default: `~/Library/LaunchAgents/dev.heretik.herdr-wake.plist`, loaded into your login session. Its log goes to `~/Library/Logs/herdr-wake/boot.log`.
    - macOS with `--before-login`: `/Library/LaunchDaemons/dev.heretik.herdr-wake.<user>.plist` (root-owned). herdr-wake never writes it: install stages the plist privately in `~/.local/state/herdr-wake/` and prints the `sudo` commands under "NOT FINISHED. RUN THESE YOURSELF", starting with `sudo plutil -lint` on the staged file. `<user>` is your login name from the user database, not from `$USER`. The daemon names no log file; what the boot run did is in herdr-wake's own log.
    - Linux: `~/.config/systemd/user/herdr-wake.service`, enabled, plus `loginctl enable-linger` if linger was off (herdr-wake notes that it turned linger on). Its log is in `journalctl --user -u herdr-wake`.

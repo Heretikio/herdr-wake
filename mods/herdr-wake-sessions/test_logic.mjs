@@ -231,3 +231,85 @@ assert.deepEqual(L.menuItems(false).map(i => i.key), ['session', 'resume', 'fold
 assert.equal(L.menuItems(true).at(-1).label, 'Unpin session');
 // Every machine is named on the place line when its name is known, this computer's included.
 assert.equal(L.placeText(L.labelPlace({ repo: 'shop', tree: null }, new Map([['shop\u0000', 'main']]), 'apollo')), 'apollo · shop › main');
+
+// ---- tab names
+{
+  assert.equal(L.oneLine('  a\n b\tc  '), 'a b c');
+  assert.deepEqual(L.splitAddress('argo/t8'), { machine: 'argo', terminal: 't8' });
+  assert.deepEqual(L.splitAddress('t8'), { machine: null, terminal: 't8' });
+  const status = JSON.stringify({ sessions: [
+    { terminal: 't1', agent: 'claude', session_id: 'c1', state: 'running', live: true, name: 'blog' },
+    { terminal: 't2', agent: 'claude', session_id: 'c2', state: 'running', live: true, name: null },
+    { terminal: 't3', agent: 'codex', session_id: 'x3', state: 'running', live: true, name: 'made up' },
+    { terminal: 't4', agent: 'claude', session_id: 'c4', state: 'ended', live: false, name: 'old' },
+    { terminal: 't5', agent: 'pi', session_id: 'p5', state: 'running', live: true } ] });
+  const here = L.parseStatus(status, true), there = L.parseStatus(status.replace(/"t1"/, '"t1"'), false);
+  assert.equal(here.byTerminal.get('t1').name, 'blog');
+  assert.equal(there.byTerminal.get('t1').name, null);
+  const spaces = [{ tabs: [
+    { id: 'A', name: '1', named: false }, { id: 'B', name: 'Notes', named: true }, { id: 'C', name: 'Codex work', named: true },
+    { id: 'D', name: 'Two', named: true }, { id: 'E', name: 'Ended', named: true }, { id: 'F', name: 'Pi', named: true } ] },
+  { tabs: [{ id: 'argo/G', name: '3', named: false }] }];
+  const agents = [
+    { address: 't1', tab: 'A', status: 'idle' }, { address: 't2', tab: 'B', status: 'idle' },
+    { address: 't3', tab: 'C', status: 'working' }, { address: 't6', tab: 'D', status: 'idle' },
+    { address: 't7', tab: 'D', status: 'idle' }, { address: 't4', tab: 'E', status: 'idle' },
+    { address: 't5', tab: 'F', status: 'idle' }, { address: 'argo/t1', tab: 'argo/G', status: 'idle' } ];
+  const links = L.tabLinks(agents, spaces, new Map([[null, here], ['argo', there]]));
+  // D has two agents, E's session ended, F is Pi: none linked.
+  assert.deepEqual(links.map(l => l.tab), ['A', 'B', 'C', 'argo/G']);
+  assert.equal(links.find(l => l.tab === 'C').name, null); // Codex names never count
+  assert.equal(links.find(l => l.tab === 'argo/G').knows, false); // that herdr-wake gave no names
+  // First seen: the named session names tab A; tab B names its session; tab C names the Codex session;
+  // argo/G: an unnamed tab and an unknown name, nothing.
+  // The very first run changes nothing and remembers everything as it is.
+  const base = L.planTabNames(links, {}, true);
+  assert.ok(base.every(p => p.action === null));
+  assert.deepEqual(base.find(p => p.tab === 'B').mem, { session: 'c2', tab: 'Notes', name: null, knows: true });
+  let plan = L.planTabNames(links, {});
+  const act = tab => plan.find(p => p.tab === tab).action;
+  assert.deepEqual(act('A'), { kind: 'tab', name: 'blog' });
+  assert.deepEqual(act('B'), { kind: 'session', name: 'Notes' });
+  assert.deepEqual(act('C'), { kind: 'session', name: 'Codex work' });
+  assert.equal(act('argo/G'), null);
+  const mem = Object.fromEntries(plan.map(p => [p.tab, p.mem]));
+  // Once done, nothing more to do.
+  const after = links.map(l => l.tab === 'A' ? { ...l, tabName: 'blog' } : l.tab === 'B' ? { ...l, name: 'Notes' } : l);
+  plan = L.planTabNames(after, mem);
+  assert.ok(plan.every(p => p.action === null));
+  // Both named differently when first seen: both kept.
+  const both = [{ ...after[0], tabName: 'M5U Opt', name: 'M5U' }];
+  assert.equal(L.planTabNames(both, {})[0].action, null);
+  const kept = L.planTabNames(both, {})[0].mem;
+  assert.deepEqual(kept, { session: 'c1', tab: 'M5U Opt', name: 'M5U', knows: true });
+  // A machine whose herdr-wake starts giving names: its sessions' names are taken as they are.
+  const blind = { ...kept, name: null, knows: false };
+  const now = L.planTabNames([{ ...both[0], name: 'Other name' }], { A: blind })[0];
+  assert.equal(now.action, null);
+  assert.equal(now.mem.name, 'Other name');
+  // Then the person renames the tab: the session follows.
+  assert.deepEqual(L.planTabNames([{ ...both[0], tabName: 'M5U opt 2' }], { A: kept })[0].action, { kind: 'session', name: 'M5U opt 2' });
+  // Or the session is renamed: the tab follows; both at once, the session wins.
+  assert.deepEqual(L.planTabNames([{ ...both[0], name: 'Speed' }], { A: kept })[0].action, { kind: 'tab', name: 'Speed' });
+  assert.deepEqual(L.planTabNames([{ ...both[0], name: 'Speed', tabName: 'Other' }], { A: kept })[0].action, { kind: 'tab', name: 'Speed' });
+  // A tab back to its number is remembered as unnamed and renames nothing.
+  const unnamed = L.planTabNames([{ ...both[0], tabName: null }], { A: kept })[0];
+  assert.equal(unnamed.action, null);
+  assert.equal(unnamed.mem.tab, null);
+  // Another session in the same tab is seen afresh.
+  assert.deepEqual(L.planTabNames([{ ...both[0], session: 'c9', name: null }], { A: kept })[0].action, { kind: 'session', name: 'M5U Opt' });
+  // A Claude session on a machine that gives no names is not renamed when first seen.
+  assert.equal(L.planTabNames([{ ...both[0], knows: false, name: null }], {})[0].action, null);
+  assert.equal(L.renameCommand('a\nb'), '/rename a b');
+  assert.deepEqual(Object.keys(L.tabMemory({ x: { session: 's', at: 1 }, y: 'bad', z: { session: 't', at: 2 } })), ['z', 'x']);
+}
+// ---- updates
+{
+  assert.equal(L.versionOf('herdr-wake 0.2.0\n'), '0.2.0');
+  assert.equal(L.versionOf('nope'), null);
+  assert.ok(L.newer('0.10.0', '0.9.9'));
+  assert.ok(!L.newer('0.2.0', '0.2.0'));
+  assert.ok(!L.newer('0.2.0', 'unknown'));
+  assert.deepEqual(L.behind(new Map([['argo', '0.1.2'], [null, '0.2.0'], ['ares', '0.3.0'], ['almbp', '0.2.0']]), '0.3.0'), [null, 'almbp', 'argo']);
+}
+console.log('tab names and updates: ok');

@@ -11,6 +11,7 @@ pub mod fullread;
 pub mod gate;
 pub mod history;
 pub mod hook;
+pub mod names;
 pub mod opencode_store;
 pub mod paths;
 pub mod platform;

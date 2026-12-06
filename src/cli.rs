@@ -91,6 +91,10 @@ enum Cmd {
         /// Print JSON instead of a table
         #[arg(long)]
         json: bool,
+        /// With --json: add each running Claude Code session's `/rename` name ("name", null when
+        /// it has none), for the desktop app's tab names
+        #[arg(long, requires = "json")]
+        names: bool,
     },
     /// Check the setup and say how to fix what is wrong
     #[command(long_about = "Check the setup and say how to fix what is wrong.\n\n\
@@ -230,6 +234,24 @@ enum Cmd {
         #[arg(long, hide = true, value_name = "KEY")]
         run: Option<String>,
     },
+    /// Update herdr-wake, and the desktop app's Sessions panel, to the latest release
+    #[command(
+        long_about = "Update herdr-wake, and the desktop app's Sessions panel, to the latest release.\n\n\
+        Asks GitHub for the latest release. When it is newer, downloads that release's install.sh \
+        and runs it for the folder this herdr-wake is in: it checks the download's SHA-256, replaces \
+        the binary and runs `herdr-wake install` again, which also updates the panel when the app \
+        is installed. A copy installed by a package manager (Homebrew) is left to it. --check only \
+        says whether there is a newer release. HERDR_WAKE_REPO=owner/repo asks another repository. \
+        Run it as your own user, never as root."
+    )]
+    Update {
+        /// Only say whether there is a newer release (exit 0 either way)
+        #[arg(long)]
+        check: bool,
+        /// With --check: print {current, latest, update_available} as JSON
+        #[arg(long, requires = "check")]
+        json: bool,
+    },
     /// Internal: called by agent hooks and plugins
     #[command(hide = true)]
     Hook { agent: String, event: String },
@@ -262,6 +284,7 @@ fn writes_as_user(cmd: &Cmd) -> Option<&'static str> {
         Cmd::Off { .. } => Some("off"),
         Cmd::On { .. } => Some("on"),
         Cmd::Resurrect { .. } => Some("resurrect"),
+        Cmd::Update { .. } => Some("update"),
         _ => None,
     }
 }
@@ -333,7 +356,8 @@ pub fn main() -> i32 {
             host,
         } => install(before_login, dry_run, host.as_deref()),
         Cmd::Uninstall { dry_run } => uninstall(dry_run),
-        Cmd::Status { json } => status(json),
+        Cmd::Status { json, names } => status(json, names),
+        Cmd::Update { check, json } => update(check, json),
         Cmd::Doctor { json } => doctor(json),
         Cmd::Forget { terminal } => forget(&TerminalId(terminal)),
         Cmd::Off { terminal } => switch(&TerminalId(terminal), true),
@@ -651,7 +675,7 @@ fn last_boot(s: &Session) -> Option<boot::BootSummary> {
     serde_json::from_str(&text).ok()
 }
 
-fn status(json: bool) -> anyhow::Result<i32> {
+fn status(json: bool, with_names: bool) -> anyhow::Result<i32> {
     let s = Session::new()?;
     let mut core = s.core();
     let (rows, up) = match report::status(&mut s.ctx(&mut core)) {
@@ -661,10 +685,15 @@ fn status(json: bool) -> anyhow::Result<i32> {
     };
     let last = last_boot(&s);
     if json {
+        let names = if with_names {
+            session_names(&s, &rows)
+        } else {
+            BTreeMap::new()
+        };
         let sessions: Vec<serde_json::Value> = rows
             .iter()
             .map(|r| {
-                serde_json::json!({
+                let mut row = serde_json::json!({
                     "terminal": r.terminal.as_str(),
                     "agent": r.agent.map(AgentKind::as_str),
                     "session_id": r.session_id,
@@ -672,7 +701,11 @@ fn status(json: bool) -> anyhow::Result<i32> {
                     "state": r.state,
                     "attempts": r.attempts,
                     "live": r.running,
-                })
+                });
+                if with_names {
+                    row["name"] = names.get(&r.session_id).cloned().into();
+                }
+                row
             })
             .collect();
         let out = serde_json::json!({
@@ -693,6 +726,150 @@ fn status(json: bool) -> anyhow::Result<i32> {
         println!("last boot run ({when}): {}", boot::render_summary(&b));
     }
     Ok(0)
+}
+
+/// The repository releases come from: `HERDR_WAKE_REPO` (owner/repo) or this one's.
+fn release_repo() -> anyhow::Result<String> {
+    let repo = std::env::var("HERDR_WAKE_REPO").unwrap_or_else(|_| "Heretikio/herdr-wake".into());
+    let ok = |p: &str| {
+        !p.is_empty()
+            && p.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    match repo.split_once('/') {
+        Some((owner, name)) if ok(owner) && ok(name) && !name.contains('/') => Ok(repo),
+        _ => bail!("HERDR_WAKE_REPO is not owner/repo: {repo:?}"),
+    }
+}
+
+/// `curl`: the system's own when it is there, else from PATH.
+fn curl() -> &'static str {
+    if Path::new("/usr/bin/curl").is_file() {
+        "/usr/bin/curl"
+    } else {
+        "curl"
+    }
+}
+
+/// The numbers of a version (`0.2.0`, `v1.10`), for comparing. `None` for anything else.
+fn version_parts(v: &str) -> Option<Vec<u64>> {
+    let v = v.strip_prefix('v').unwrap_or(v);
+    let core = v.split(['-', '+']).next()?;
+    core.split('.').map(|p| p.parse().ok()).collect()
+}
+
+/// True when `latest` is a newer version than `current`.
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    match (version_parts(latest), version_parts(current)) {
+        (Some(a), Some(b)) => a > b,
+        _ => false,
+    }
+}
+
+/// The latest release's version, following GitHub's /releases/latest redirect.
+fn latest_release(repo: &str) -> anyhow::Result<String> {
+    let url = format!("https://github.com/{repo}/releases/latest");
+    let out = std::process::Command::new(curl())
+        .args([
+            "-fsSLI",
+            "--proto",
+            "=https",
+            "--max-time",
+            "20",
+            "-o",
+            "/dev/null",
+            "-w",
+            "%{url_effective}",
+        ])
+        .arg(&url)
+        .output()
+        .context("running curl")?;
+    if !out.status.success() {
+        bail!("cannot reach {url}");
+    }
+    let end = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let tag = end.rsplit('/').next().unwrap_or_default();
+    match tag.strip_prefix('v') {
+        Some(v) if version_parts(v).is_some() => Ok(v.to_string()),
+        _ => bail!(
+            "no release found at https://github.com/{repo}/releases (latest pointed to {end})"
+        ),
+    }
+}
+
+fn update(check: bool, json: bool) -> anyhow::Result<i32> {
+    let current = env!("CARGO_PKG_VERSION");
+    let repo = release_repo()?;
+    let latest = latest_release(&repo)?;
+    let newer = is_newer(&latest, current);
+    if check {
+        if json {
+            let out = serde_json::json!({ "current": current, "latest": latest, "update_available": newer });
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        } else if newer {
+            println!(
+                "herdr-wake {latest} is out (this is {current}). `herdr-wake update` installs it."
+            );
+        } else {
+            println!("herdr-wake {current} is the latest release.");
+        }
+        return Ok(0);
+    }
+    if !newer {
+        println!("herdr-wake {current} is the latest release.");
+        return Ok(0);
+    }
+    let bin = std::env::current_exe()
+        .and_then(|p| p.canonicalize())
+        .context("finding this herdr-wake")?;
+    if setup::is_versioned_path(&bin) {
+        bail!(
+            "{} was installed by a package manager; update it there (for Homebrew: brew upgrade herdr-wake)",
+            bin.display()
+        );
+    }
+    let dir = bin.parent().context("finding this herdr-wake's folder")?;
+    let tmp = std::env::temp_dir().join(format!("herdr-wake-update-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp)?;
+    let script = tmp.join("install.sh");
+    let url = format!("https://github.com/{repo}/releases/download/v{latest}/install.sh");
+    let fetched = std::process::Command::new(curl())
+        .args(["-fsSL", "--proto", "=https", "--max-time", "120", "-o"])
+        .arg(&script)
+        .arg(&url)
+        .status()
+        .context("running curl")?;
+    if !fetched.success() {
+        let _ = std::fs::remove_dir_all(&tmp);
+        bail!("cannot download {url}");
+    }
+    println!(
+        "Updating herdr-wake {current} to {latest} in {}",
+        dir.display()
+    );
+    let ran = std::process::Command::new("/bin/sh")
+        .arg(&script)
+        .env("HERDR_WAKE_VERSION", &latest)
+        .env("HERDR_WAKE_BIN_DIR", dir)
+        .env("HERDR_WAKE_REPO", &repo)
+        .status()
+        .context("running install.sh")?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(ran.code().unwrap_or(1))
+}
+
+/// The `/rename` names of the running Claude Code sessions among `rows`, by session id (see `names`).
+fn session_names(s: &Session, rows: &[report::StatusRow]) -> BTreeMap<String, String> {
+    let config = crate::transcripts::claude_dir(&s.env, &s.home);
+    let sessions: Vec<(String, PathBuf)> = rows
+        .iter()
+        .filter(|r| r.running && r.agent == Some(AgentKind::Claude))
+        .filter_map(|r| {
+            crate::transcripts::claude_transcript(&config, &r.cwd, &r.session_id)
+                .map(|t| (r.session_id.clone(), t))
+        })
+        .collect();
+    crate::names::claude_names(&paths::state_dir(&s.env, &s.home), &sessions)
 }
 
 fn doctor(json: bool) -> anyhow::Result<i32> {
@@ -1198,4 +1375,18 @@ fn resurrect(a: ResurrectArgs) -> anyhow::Result<i32> {
         ),
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_newer;
+
+    #[test]
+    fn newer_compares_numbers_not_text() {
+        assert!(is_newer("0.10.0", "0.9.9"));
+        assert!(is_newer("v0.3.0", "0.2.0"));
+        assert!(!is_newer("0.2.0", "0.2.0"));
+        assert!(!is_newer("0.2.0", "0.3.0"));
+        assert!(!is_newer("garbage", "0.2.0"));
+    }
 }
