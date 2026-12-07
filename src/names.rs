@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -23,7 +23,10 @@ use crate::transcripts::{tidy, HIDDEN_TITLE};
 /// The cache's file name in the state folder.
 pub const CACHE_FILE: &str = "names.json";
 
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
+
+/// How much of a transcript's start identifies it.
+const HEAD: u64 = 512;
 
 /// A rename line is short; a longer line is a message that mentions the word, never parsed.
 const MAX_LINE: usize = 8192;
@@ -40,9 +43,26 @@ struct Cache {
 struct Entry {
     /// Bytes read so far: always the end of a whole line.
     offset: u64,
-    /// The file read (device, inode): a transcript replaced by another is read again from the start.
+    /// The file read (device, inode) and its first bytes (how many, their FNV-1a hash): a transcript
+    /// replaced by another is read again from the start. Linux may give the new file the old inode,
+    /// so the inode alone does not tell.
     file: (u64, u64),
+    head: (u64, u64),
     name: Option<String>,
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// The first `len` bytes of `f` (fewer when it is shorter), hashed.
+fn head_of(f: &mut File, len: u64) -> Option<(u64, u64)> {
+    let mut buf = Vec::new();
+    f.seek(SeekFrom::Start(0)).ok()?;
+    f.take(len).read_to_end(&mut buf).ok()?;
+    Some((buf.len() as u64, fnv(&buf)))
 }
 
 /// The name in one transcript line, `Some(None)` for a rename that clears it, `None` for any other line.
@@ -71,11 +91,18 @@ fn refresh(path: &Path, entry: &mut Entry) -> bool {
         return false;
     };
     let file = (md.dev(), md.ino());
-    if file != entry.file || md.len() < entry.offset {
+    let same_start = head_of(&mut f, entry.head.0) == Some(entry.head);
+    if file != entry.file || md.len() < entry.offset || !same_start {
         *entry = Entry {
             file,
             ..Entry::default()
         };
+    }
+    if entry.head.0 < HEAD {
+        match head_of(&mut f, HEAD) {
+            Some(head) => entry.head = head,
+            None => return false,
+        }
     }
     if md.len() == entry.offset || f.seek(SeekFrom::Start(entry.offset)).is_err() {
         return true;
@@ -186,6 +213,30 @@ mod tests {
             serde_json::from_slice(&std::fs::read(state.join(CACHE_FILE)).unwrap()).unwrap();
         let e = cache.files.values().next().unwrap();
         assert_eq!(e.offset, std::fs::metadata(&t).unwrap().len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_rewritten_in_place_is_read_again() {
+        // Same inode, longer, different start: what Linux can do when a file is replaced.
+        let dir = tmp("inplace");
+        let t = dir.join("s.jsonl");
+        std::fs::write(&t, "{\"type\":\"custom-title\",\"customTitle\":\"one\"}\n").unwrap();
+        let state = dir.join("state");
+        let pairs = vec![("s".to_string(), t.clone())];
+        assert_eq!(
+            claude_names(&state, &pairs).get("s").map(String::as_str),
+            Some("one")
+        );
+        std::fs::write(
+            &t,
+            "{\"type\":\"user\",\"x\":\"a longer first line\"}\n{\"type\":\"custom-title\",\"customTitle\":\"two\"}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            claude_names(&state, &pairs).get("s").map(String::as_str),
+            Some("two")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

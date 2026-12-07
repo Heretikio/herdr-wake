@@ -2,6 +2,16 @@
 
 Dated record of what has actually been run. Newest first. Anything not listed here has not been tested.
 
+## 2026-12-06: tab names and updates from the panel (herdr-wake 0.3.0)
+
+**Machine and versions:** an Apple silicon Mac (macOS 27.2), herdr-core 0.1.23, herdr-app 0.1.20, Claude Code 2.1.337, herdr-wake at the 0.3.0 release commit.
+
+- Automated: 813 tests pass on macOS arm64 (the full suite, twice in a row).
+- Tab names, live in the desktop app with a real Claude Code session in a new tab: the session took the tab's name, a tab rename renamed the session, and `/rename` in the session renamed the tab. A rename typed into an agent whose status was "done" first failed (`hc send --if idle` refuses it); fixed before the release and checked again.
+- The first run on a machine only recorded the names of 21 existing tabs on this computer and another machine, and renamed nothing.
+- `herdr-wake install` wrote the panel into the app's mods folder and the app reloaded it; `update --check` reported the latest release.
+- Not run for this release: the reboot matrix (boot and resume code did not change), tab names with Codex for real, and `herdr-wake update` from one release to the next (it can only be tried once 0.3.0 is out).
+
 ## 2026-11-26: resurrect and the Sessions panel (herdr-wake 0.2.0)
 
 **Machine and versions:** an Apple silicon Mac (macOS 27.2), herdr-core 0.1.22, herdr-app 0.1.18, Claude Code 2.1.332, Codex CLI 0.169.0, herdr-wake at the 0.2.0 release commit.

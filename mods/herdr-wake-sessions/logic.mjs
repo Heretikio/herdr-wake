@@ -435,7 +435,7 @@ export const RENAMES = new Set(['claude', 'codex']);
 // A name on one line, spaces collapsed, at most NAME_MAX characters; '' for none.
 export const oneLine = text => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
   .split(/\s+/).filter(Boolean).join(' ').slice(0, NAME_MAX).trim();
-// 'argo/t8' -> { machine: 'argo', terminal: 't8' }; 't8' -> { machine: null, terminal: 't8' }.
+// 'laptop/t8' -> { machine: 'laptop', terminal: 't8' }; 't8' -> { machine: null, terminal: 't8' }.
 export function splitAddress(address) {
   const a = String(address ?? ''), i = a.indexOf('/');
   return i < 0 ? { machine: null, terminal: a } : { machine: a.slice(0, i), terminal: a.slice(i + 1) };

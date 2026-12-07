@@ -239,7 +239,7 @@ fn a_socket_file_with_no_listener_is_not_running() {
 fn hello_reads_version_and_features() {
     let server = Server::start(|_, _| {
         json!({"result": {"generation": 1, "version": "0.1.20",
-            "core": {"id": "c1", "name": "ares"}, "framed": false,
+            "core": {"id": "c1", "name": "buildbox"}, "framed": false,
             "methods": ["hello", "terminal.get"], "features": ["labels", "keep"],
             "login_session": null}})
     });

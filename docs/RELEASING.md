@@ -25,7 +25,7 @@ A tag with a hyphen (`v0.2.0-rc.1`) becomes a prerelease, which `latest` skips.
 
 **ci.yml** (every push and pull request): on macOS arm64 and Ubuntu x86_64, installs the newest herdr-core with its official installer (`https://releases.herdr.dev/core/install.sh`, so the integration tests run rather than skip), then `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. A lint job fails on any em dash and runs shellcheck on `scripts/`.
 
-**nightly.yml** (daily at 06:17 UTC, or run by hand): the full test suite on both OSes against the newest herdr-core. On failure it opens, or comments on, one issue titled "Nightly failed against herdr-core <version>". GitHub pauses schedules after 60 idle days; re-enable it in the Actions tab.
+**nightly.yml** (daily at 06:17 UTC, or run by hand): the full test suite on both OSes against the newest herdr-core. The macOS leg may fail without failing the run (`continue-on-error`: its timing tests are flaky on hosted Mac runners); look at it in the run. When the Linux leg fails it opens, or comments on, one issue titled "Nightly failed against herdr-core <version>". GitHub pauses schedules after 60 idle days; re-enable it in the Actions tab.
 
 **release.yml** (tags `v*`): checks the tag against Cargo.toml, builds four targets, strips them, and publishes `herdr-wake-<version>-<target>.tar.gz` with a `.sha256` for each, plus `install.sh` and `uninstall.sh`, with generated notes.
 

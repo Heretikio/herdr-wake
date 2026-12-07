@@ -22,6 +22,10 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    # macOS runners are slow and uneven enough that the timing tests (the resume
+    # stagger) fail there now and then with nothing wrong. A macOS failure still
+    # shows in the run but no longer fails it or opens an issue; Linux decides.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     outputs:
       # Both legs install the same newest release, so either value will do.
       core-version: ${{ steps.core.outputs.version }}

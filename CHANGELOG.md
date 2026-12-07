@@ -4,6 +4,8 @@ All notable changes to herdr-wake. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Added
 
 - **Tab names follow session names, and the other way round** (desktop app). A tab with one Claude Code or Codex agent and its session keep one name: renaming the tab types `/rename <name>` into the agent once it is idle or done, and `/rename` in the session renames the tab. A new session in a named tab takes its name; a named session names an unnamed tab. The first run on each machine only notes what it finds, so turning it on renames nothing; two different names are kept until one changes; both changing at once, the session wins. Codex sessions only take names from tabs (Codex stores the names it makes up beside the ones you choose). It runs in an invisible copy of the Sessions panel in a 0 px layout block (`props.sync`), so the panel need not be open. Prompted by herdr-tab-sync, a plugin for the Herdr TUI that does this there.

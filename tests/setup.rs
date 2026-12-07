@@ -807,7 +807,7 @@ fn install_with_the_real_adapters_runs() {
 #[test]
 fn remote_install_copies_then_installs_over_ssh() {
     let cmds = setup::remote::remote_install_commands(
-        "ares",
+        "buildbox",
         Path::new("/Users/u/.local/bin/herdr-wake"),
         true,
     );
@@ -818,22 +818,23 @@ fn remote_install_copies_then_installs_over_ssh() {
     assert_eq!(
         as_str,
         vec![
-            vec!["ssh", "--", "ares", "mkdir -p \"$HOME/.local/bin\""],
+            vec!["ssh", "--", "buildbox", "mkdir -p \"$HOME/.local/bin\""],
             vec![
                 "scp",
                 "--",
                 "/Users/u/.local/bin/herdr-wake",
-                "ares:.local/bin/herdr-wake.new",
+                "buildbox:.local/bin/herdr-wake.new",
             ],
             vec![
                 "ssh",
                 "--",
-                "ares",
+                "buildbox",
                 "chmod 755 \"$HOME/.local/bin/herdr-wake.new\" && mv -f \"$HOME/.local/bin/herdr-wake.new\" \"$HOME/.local/bin/herdr-wake\" && \"$HOME/.local/bin/herdr-wake\" install --before-login",
             ],
         ]
     );
-    let plain = setup::remote::remote_install_commands("ares", Path::new("/b/herdr-wake"), false);
+    let plain =
+        setup::remote::remote_install_commands("buildbox", Path::new("/b/herdr-wake"), false);
     assert!(
         plain[2][3].ends_with("herdr-wake\" install"),
         "{:?}",
