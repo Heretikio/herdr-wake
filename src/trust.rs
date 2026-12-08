@@ -335,6 +335,7 @@ fn program_names(kind: AgentKind) -> &'static [&'static str] {
         AgentKind::Codex => &["codex", "codex.js"],
         AgentKind::Pi => &["pi", "pi.js"],
         AgentKind::OpenCode => &["opencode", "opencode.js"],
+        AgentKind::Kiro => &["kiro-cli"],
     }
 }
 

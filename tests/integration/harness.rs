@@ -283,7 +283,7 @@ impl Harness {
         h.write_config("");
         std::fs::write(h.home.join("stub/herdr-wake"), BIN).unwrap();
         let stub = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stubs/agent.sh");
-        for kind in ["claude", "codex", "pi", "opencode"] {
+        for kind in ["claude", "codex", "pi", "opencode", "kiro-cli"] {
             // argv[0] is the agent's name, so the process looks like it.
             let launcher = format!(
                 "#!/usr/bin/env bash\nSTUB_KIND={kind} exec -a {kind} bash '{}' \"$@\"\n",

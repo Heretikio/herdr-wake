@@ -45,7 +45,8 @@ pub fn set_off(core: &mut dyn Core, t: &TerminalId, off: bool) -> Result<(), Cor
 pub const VERSION: u32 = 1;
 
 /// Which coding agent a session belongs to. Serialized, displayed and parsed
-/// as the lowercase names `claude`, `codex`, `pi`, `opencode`.
+/// as the lowercase names `claude`, `codex`, `pi`, `opencode` and, for Kiro
+/// CLI, its program name `kiro-cli`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentKind {
@@ -53,15 +54,18 @@ pub enum AgentKind {
     Codex,
     Pi,
     OpenCode,
+    #[serde(rename = "kiro-cli")]
+    Kiro,
 }
 
 impl AgentKind {
     /// Every kind, in a fixed order.
-    pub const ALL: [AgentKind; 4] = [
+    pub const ALL: [AgentKind; 5] = [
         AgentKind::Claude,
         AgentKind::Codex,
         AgentKind::Pi,
         AgentKind::OpenCode,
+        AgentKind::Kiro,
     ];
 
     /// The lowercase name used in records, hook command lines and config.
@@ -71,6 +75,7 @@ impl AgentKind {
             AgentKind::Codex => "codex",
             AgentKind::Pi => "pi",
             AgentKind::OpenCode => "opencode",
+            AgentKind::Kiro => "kiro-cli",
         }
     }
 }
