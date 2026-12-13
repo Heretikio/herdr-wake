@@ -134,6 +134,11 @@ impl Platform for FakePlatform {
         self.boot_id.lock().unwrap().clone()
     }
 
+    /// As on macOS: the start stamp is microseconds since the epoch.
+    fn started_ms(&self, p: &ProcInfo) -> Option<u64> {
+        Some(p.start / 1000)
+    }
+
     /// Always `[shell, "-l"]`, like macOS.
     fn login_shell_argv(&self, shell: &Path) -> Vec<String> {
         vec![shell.to_string_lossy().into_owned(), "-l".to_string()]

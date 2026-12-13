@@ -94,6 +94,12 @@ pub trait Platform {
     fn alive(&self, p: &ProcRef) -> bool;
     /// An id that changes on every boot.
     fn boot_id(&self) -> String;
+    /// When `p` started, in wall-clock milliseconds since the Unix epoch,
+    /// where its start stamp says so (macOS). `None` where it does not (Linux,
+    /// whose stamp counts clock ticks since boot).
+    fn started_ms(&self, _p: &ProcInfo) -> Option<u64> {
+        None
+    }
     /// The argv that starts `shell` as the terminal's shell: adds `-l` on
     /// macOS (core drops its own `-l` once `shell` is set), unchanged on Linux.
     fn login_shell_argv(&self, shell: &Path) -> Vec<String>;

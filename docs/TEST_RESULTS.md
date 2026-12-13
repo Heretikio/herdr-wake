@@ -2,6 +2,27 @@
 
 Dated record of what has actually been run. Newest first. Anything not listed here has not been tested.
 
+## 2026-12-08: Kiro CLI on macOS, real sessions through a core stop and start
+
+**Machine and versions:** an Apple silicon Mac (macOS 27.2, auto-login off), herdr-core 0.1.23, herdr-app 0.1.18, Kiro CLI 3.7.1 started directly from the shell, herdr-wake from this branch, installed with `install` (LaunchAgent).
+
+- Automated: `cargo test` 838 pass, including the two end-to-end Kiro cases against a real herdr-core and a new unit test for a macOS lock whose pid was reused. `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass.
+- `adopt` recorded 3 real Kiro sessions that had been running for up to 11 days, one per terminal, from their `{pid, started_at}` locks (no boot id on macOS).
+- `hc server stop`, then the boot service (`launchctl kickstart`). The Herdr desktop app had already started herdr-core again, so the boot run found it running. All 3 terminals ran `kiro-cli chat --resume-id <its id>` within 10 s, into their own sessions; no new session was created. The one that was mid-turn (`status: in_progress`) got `continue` and carried on.
+- The summary said `1 resumed, 2 unconfirmed`: the two idle sessions sent no hook event within 30 s, as on Linux, and confirm at their next prompt. A second `adopt` recorded them again from their new locks.
+- Not run: a real reboot on the Mac.
+
+## 2026-12-06: Kiro CLI, real sessions through a core stop and start (Linux)
+
+**Machine and versions:** a Linux x86_64 machine (Amazon Linux 2023, systemd user manager with linger on), herdr-core 0.1.23 (updated from 0.1.22 with `hc update` while the sessions ran), Kiro CLI 3.8.1 started through a sandbox launcher (`<launcher> --client kiro-cli --resume`), herdr-wake from this branch, installed with `install` (boot unit enabled).
+
+- `adopt` recorded 12 real Kiro sessions that had been running for up to a day, one per terminal. Two terminals share a folder with another, and one session is a tangent (a fork, with a parent id); each got its own id. Checked by matching each live session lock to its terminal.
+- `hc server stop`, then the boot unit (`systemctl --user restart herdr-wake.service`). herdr-core was back in 3 s and the boot run took 54 s. Every one of the 12 terminals ran `chat --resume-id <its id>` through the launcher set in `programs`, about 1.5 s apart. The one that was mid-turn got `continue` and carried on. No new session was created; every resumed one kept its history and wrote to it.
+- The summary said `12 unconfirmed`: a resumed Kiro sends no hook event until its first prompt, as Codex 0.169 does (see LIMITS.md). Each confirmed at its next prompt.
+- One session's folder was the home folder: Kiro waited at its folder trust prompt ("Trust for home isn't saved"), as Claude Code does in row 5 of the README's matrix, and continued once answered. Until then herdr-core reported no agent status for that terminal.
+- Two plain shell terminals came back as shells, with `restore_screen = true` showing their last screen.
+- Not run: a real reboot (this was a core stop and start), and macOS.
+
 ## 2026-12-06: tab names and updates from the panel (herdr-wake 0.3.0)
 
 **Machine and versions:** an Apple silicon Mac (macOS 27.2), herdr-core 0.1.23, herdr-app 0.1.20, Claude Code 2.1.337, herdr-wake at the 0.3.0 release commit.

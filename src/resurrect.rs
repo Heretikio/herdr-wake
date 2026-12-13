@@ -305,6 +305,12 @@ fn entry_transcript(
         }),
         AgentKind::Pi => recorded,
         AgentKind::OpenCode => return (None, Transcript::Unknown),
+        AgentKind::Kiro => {
+            return match crate::agents::kiro::session_dir(home, &e.session_id) {
+                Some(d) => (Some(d.join("session.json")), Transcript::Present),
+                None => (None, Transcript::Gone),
+            }
+        }
     };
     match found {
         Some(p) => (Some(p), Transcript::Present),
@@ -374,7 +380,7 @@ pub fn collect(ctx: &mut Ctx, tools: &dyn Tools) -> Collected {
             AgentKind::Pi => {
                 pi_dirs.extend(agents::pi::session_dirs(&e.to_record(), ctx.env, ctx.home));
             }
-            AgentKind::OpenCode => {}
+            AgentKind::OpenCode | AgentKind::Kiro => {}
         }
         let transcript_mtime_ms = path.as_deref().map_or(0, file_mtime_ms);
         let extra = Extra {

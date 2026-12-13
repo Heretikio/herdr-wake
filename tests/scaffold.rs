@@ -88,7 +88,11 @@ fn record_new_starts_running_at_version_1() {
 fn agent_kind_uses_lowercase_names() {
     use herdr_wake::record::AgentKind;
     let names: Vec<String> = AgentKind::ALL.iter().map(|k| k.to_string()).collect();
-    assert_eq!(names, ["claude", "codex", "pi", "opencode"]);
+    assert_eq!(names, ["claude", "codex", "pi", "opencode", "kiro-cli"]);
+    assert_eq!(
+        serde_json::to_string(&AgentKind::Kiro).unwrap(),
+        "\"kiro-cli\""
+    );
     assert_eq!(
         "opencode".parse::<AgentKind>().unwrap(),
         AgentKind::OpenCode

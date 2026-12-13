@@ -161,6 +161,16 @@ fn a_opencode_resumes_after_a_restart() {
     );
 }
 
+#[test]
+fn a_kiro_cli_resumes_after_a_restart() {
+    resumes(
+        "kiro-cli",
+        "chat --agent dev --model claude-opus",
+        &["--agent", "dev", "--model", "claude-opus"],
+        &["chat", "--resume-id", "kiro-cli-session-0001"],
+    );
+}
+
 /// (b) Quit before the stop: the terminal comes back as a plain shell.
 fn quit_before_stop_stays_gone(kind: &str) {
     let Some(h) = Harness::new() else { return };
@@ -192,6 +202,11 @@ fn quit_before_stop_stays_gone(kind: &str) {
 #[test]
 fn a_claude_quit_before_the_stop_comes_back_as_a_plain_shell() {
     quit_before_stop_stays_gone("claude");
+}
+
+#[test]
+fn a_kiro_cli_quit_before_the_stop_comes_back_as_a_plain_shell() {
+    quit_before_stop_stays_gone("kiro-cli");
 }
 
 #[test]

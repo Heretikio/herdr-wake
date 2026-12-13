@@ -565,6 +565,7 @@ pub fn doctor_on(os: Os, ctx: &mut Ctx, probes: &dyn Probes) -> Vec<Finding> {
     out.extend(check_pi_version(ctx, probes));
     out.push(check_opencode(ctx, probes));
     out.extend(check_opencode_version(ctx, probes));
+    out.push(check_kiro(ctx, probes));
     out
 }
 
@@ -1445,6 +1446,41 @@ fn check_pi(ctx: &Ctx, probes: &dyn Probes) -> Finding {
             format!("{} missing: Pi sessions are not recorded", ext.display()),
             INSTALL_FIX,
         )
+    }
+}
+
+/// Kiro CLI's global hook file. Kiro reads hooks only from
+/// `~/.kiro/hooks` (or a trusted folder's own `.kiro/hooks`), and a resumed
+/// session sends its first event on the first prompt, so the file must have
+/// the UserPromptSubmit hook or resumed sessions are never recorded again.
+fn check_kiro(ctx: &Ctx, probes: &dyn Probes) -> Finding {
+    const C: &str = "kiro hook";
+    let dir = ctx.home.join(".kiro");
+    if !probes.exists(&dir) {
+        return Finding::ok(
+            C,
+            format!(
+                "skipped: Kiro CLI not installed ({} not found)",
+                dir.display()
+            ),
+        );
+    }
+    let file = dir.join("hooks").join("herdr-wake.json");
+    match probes.read(&file) {
+        None => Finding::fail(
+            C,
+            format!("{} missing: Kiro CLI sessions are not recorded", file.display()),
+            INSTALL_FIX,
+        ),
+        Some(text) if !text.contains("hook kiro-cli prompt") => Finding::fail(
+            C,
+            format!(
+                "{} has no herdr-wake prompt hook: resumed Kiro CLI sessions are not recorded again",
+                file.display()
+            ),
+            INSTALL_FIX,
+        ),
+        Some(_) => Finding::ok(C, format!("{} present", file.display())),
     }
 }
 

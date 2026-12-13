@@ -78,6 +78,11 @@ impl Platform for MacOs {
         bsdinfo(p.pid).is_some_and(|i| i.pbi_status != libc::SZOMB && start_stamp(&i) == p.start)
     }
 
+    /// The start stamp is microseconds since the epoch (`start_stamp`).
+    fn started_ms(&self, p: &ProcInfo) -> Option<u64> {
+        Some(p.start / 1000)
+    }
+
     fn boot_id(&self) -> String {
         sysctl_string(c"kern.bootsessionuuid")
             .or_else(boot_time_id)

@@ -49,6 +49,7 @@ fn setup(kind: AgentKind) -> (Fixture, Record) {
             rec.session_file = Some(file);
         }
         AgentKind::OpenCode => {}
+        AgentKind::Kiro => touch(&f.home.join(format!(".kiro/sessions/ws/{ID}/session.json"))),
     }
     (f, rec)
 }
@@ -176,4 +177,32 @@ fn bypass_flags_come_back_only_while_restore_bypass_is_on() {
             "{kind}"
         );
     }
+}
+
+#[test]
+fn kiro_flags_from_the_label_are_filtered_again() {
+    let got = argv_for(
+        AgentKind::Kiro,
+        &[
+            "--agent",
+            "kiro_default",
+            "--evil-unknown",
+            "x",
+            "--resume",
+            "--no-interactive",
+            "-a",
+        ],
+        false,
+    );
+    assert_eq!(
+        got,
+        strings(&[
+            "/opt/bin/kiro-cli",
+            "chat",
+            "--agent",
+            "kiro_default",
+            "--resume-id",
+            ID
+        ])
+    );
 }

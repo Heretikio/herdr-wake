@@ -859,6 +859,28 @@ fn pi_extension_present_or_missing() {
 }
 
 #[test]
+fn kiro_hook_present_stale_or_missing() {
+    let (mut f, p) = healthy();
+    assert!(check(&mut f, &p, Os::Linux, "kiro hook")
+        .detail
+        .contains("not installed"));
+    p.dir("/home/u/.kiro");
+    assert_eq!(check(&mut f, &p, Os::Linux, "kiro hook").level, Level::Fail);
+    p.file(
+        "/home/u/.kiro/hooks/herdr-wake.json",
+        r#"{"hooks": [{"action": {"command": "'/bin/herdr-wake' hook kiro-cli start"}}]}"#,
+    );
+    let stale = check(&mut f, &p, Os::Linux, "kiro hook");
+    assert_eq!(stale.level, Level::Fail);
+    assert!(stale.detail.contains("prompt hook"));
+    p.file(
+        "/home/u/.kiro/hooks/herdr-wake.json",
+        r#"{"hooks": [{"action": {"command": "'/bin/herdr-wake' hook kiro-cli prompt"}}]}"#,
+    );
+    assert_eq!(check(&mut f, &p, Os::Linux, "kiro hook").level, Level::Ok);
+}
+
+#[test]
 fn opencode_plugin_entry_v2_v1_or_missing() {
     let (mut f, p) = healthy();
     assert!(check(&mut f, &p, Os::MacOs, "opencode plugin")
