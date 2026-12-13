@@ -328,13 +328,24 @@ fn six_agents_start_staggered() {
     let gaps: Vec<u64> = starts.windows(2).map(|w| w[1].ms - w[0].ms).collect();
     // Slots are fixed times, not "the previous start plus the stagger", so a
     // start that runs late (a busy CI runner oversleeping or spawning slowly)
-    // shortens the gap after it: macOS CI once saw [367, 355, 312, 214, 394].
-    // Each gap only has to clear half the stagger, which still catches agents
-    // starting together, and on average the gaps must come close to it.
-    let floor = STAGGER_MS / 2;
+    // shortens the gap after it: Linux CI saw [325, 302, 756, 36, 177], the
+    // fourth start about 450 ms late and the fifth on time. Neighbouring gaps
+    // say nothing, so each start from the third on is measured from the
+    // second (the first after the gate) and must be no earlier than its slot,
+    // less half a stagger for the second start's own lateness. Agents
+    // starting together still fail this, and on average the gaps must come
+    // close to the stagger.
+    let second = starts[1].ms;
+    let early: Vec<(usize, u64)> = starts
+        .iter()
+        .enumerate()
+        .skip(2)
+        .map(|(i, s)| (i, s.ms - second))
+        .filter(|&(i, since)| since + STAGGER_MS / 2 < (i as u64 - 1) * STAGGER_MS)
+        .collect();
     assert!(
-        gaps.iter().all(|g| *g >= floor),
-        "starts closer than half the stagger: gaps {gaps:?} ms, floor {floor} ms"
+        early.is_empty(),
+        "starts before their slot: (start, ms after the second) {early:?}, gaps {gaps:?} ms, stagger {STAGGER_MS} ms"
     );
     let mean = gaps.iter().sum::<u64>() / gaps.len() as u64;
     let mean_floor = STAGGER_MS * 9 / 10;
