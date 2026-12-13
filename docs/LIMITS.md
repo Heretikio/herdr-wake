@@ -140,7 +140,7 @@ herdr-wake resumes only agents that were running when the machine went down. Tel
 
 - **No real reboot yet.** Tested on Linux x86_64 with Kiro CLI 3.8.1 by stopping and starting a scratch herdr-core: the session came back with `kiro-cli chat --resume-id <id>`, also through an `sbx run --client kiro-cli` wrapper set in `programs`.
 - **A resumed session is "unconfirmed" until its first prompt.** Kiro sends no hook event on `--resume-id` (SessionStart does not fire); the first event is UserPromptSubmit. The gate waits up to 30 seconds per agent, as for Codex.
-- **Interrupted turns.** Esc and a core stop look the same in Kiro's session files, and the Stop hook fires in neither case. herdr-wake adds `continue` when the session was still in progress, when the last turn started and never ended, or when the last turn was cancelled less than 15 minutes before the resume. An Esc older than that is not continued.
+- **Interrupted turns.** Esc and a core stop look the same in Kiro's session files, and the Stop hook fires in neither case. Only with `kiro_continue = true` (off by default) does herdr-wake add `continue`, when the session was still in progress, when the last turn started and never ended, or when the last turn was cancelled less than 15 minutes before the resume. An Esc older than that is not continued.
 - **AgentSpawn and SessionEnd never fire** in 3.8.1, so a quit is judged by the watcher: the agent process ended while its shell lives on.
 - **Hooks are global or per trusted folder.** The hook file goes in `~/.kiro/hooks`; Kiro ignores `.kiro/hooks` in folders it does not trust.
 - **`adopt`** finds running sessions from `~/.kiro/sessions/<hash>/<id>/.lock` (pid and boot id), walking parent pids up to the terminal's shell. On macOS the lock has no boot id: a lock whose pid now belongs to a process that started after the lock was written is skipped instead.
@@ -173,7 +173,7 @@ herdr-wake resumes only agents that were running when the machine went down. Tel
 
 ## Settings
 
-- **herdr-wake never types into a resumed agent.** It starts the agent and waits; it sends no "continue". (`auto_continue` was removed from the settings: it never did anything. A config file that still has the key loads fine; the key is ignored.)
+- **herdr-wake never types into a resumed agent.** It starts the agent and waits; it sends no "continue". The one exception is opt-in: `kiro_continue = true` starts a Kiro CLI session that was cut off mid-turn with the message `continue` (see [Kiro CLI](#kiro-cli)). (`auto_continue` was removed from the settings: it never did anything. A config file that still has the key loads fine; the key is ignored.)
 - **`exclude_dirs` takes absolute paths or paths starting with `~/`.** Relative entries and `~name` never match. The same rule applies when a session is recorded, when a terminal wakes and in the boot summary. Paths are compared as written: a folder reached through a symlink is not matched by its real path.
 - **A `config.toml` that cannot be parsed stops everything until it is fixed.** Nothing is resumed (plain shells, one log line per terminal), nothing is recorded, and `status`, `forget`, `resume`, `adopt`, `off`, `on`, `install` and `uninstall` stop with the parse error. `doctor` runs and reports it as a failed check. herdr-wake does not fall back to the defaults, which include `restore_bypass = true`.
 - **`herdr-wake off <terminal>` lasts as long as the terminal.** It is a label on that terminal (`wake.off`), so it goes when the terminal is closed, and anything that can write labels can remove it. An agent already running in the terminal when you switch it back on is not recorded until it starts again. `herdr-wake forget <terminal>` removes the current record only.
@@ -182,7 +182,7 @@ herdr-wake resumes only agents that were running when the machine went down. Tel
 
 - A notification after boot. The summary ("resumed", "failed", "skipped", "unconfirmed") is shown by `herdr-wake status` only.
 - Re-checking saved flags against each agent's current `--help` (decision 15). The flag tables are compiled in.
-- Sending anything to a resumed agent ("continue"). `auto_continue` is not a setting.
+- Sending anything to a resumed agent ("continue"), except Kiro CLI with `kiro_continue`. `auto_continue` is not a setting.
 - Snapshots, named spaces, layout restore (herdr-core restores layout itself), resuming sub-agents.
 - Agents other than Claude Code, Codex, Pi and OpenCode.
 - The Herdr TUI, which resumes agents by itself.

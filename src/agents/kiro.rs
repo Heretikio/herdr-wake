@@ -15,7 +15,8 @@
 //! agent process ended while its shell lives on). Because a resumed session
 //! fires no `SessionStart`, `prompt` records it at its first prompt; when the
 //! terminal already holds a running record of the same session and process,
-//! `prompt` is ignored, so a busy session costs one label read per prompt.
+//! `prompt` is ignored, so a busy session costs a short process walk and one
+//! label read per prompt.
 //!
 //! The process walk starts at `HERDR_WAKE_PPID` and goes up to the first
 //! `kiro-cli` process. A one-shot run (`--no-interactive`) and a sub-agent
@@ -26,9 +27,9 @@
 //!
 //! # Resume
 //!
-//! `cd <cwd> && kiro-cli chat <flags..> --resume-id <id>`, plus the message
-//! `continue` when the session's `session.json` still says `in_progress`
-//! (the agent was mid-turn when it was lost). A launcher that must wrap
+//! `cd <cwd> && kiro-cli chat <flags..> --resume-id <id>`. With the
+//! `kiro_continue` setting on (off by default), the message `continue` is
+//! added when the session was cut off mid-turn (see `interrupted`). A launcher that must wrap
 //! kiro-cli again is set with `programs` in herdr-wake's config, for example
 //! a script that runs `exec sbx run --client kiro-cli "$@"`.
 
@@ -54,15 +55,27 @@ const MAX_LAUNCHERS: usize = 6;
 /// The message a session that was mid-turn is resumed with.
 pub const CONTINUE_PROMPT: &str = "continue";
 /// Shells: the process right under one of these is the agent's launch.
-/// Also `herdr-wake`, whose `shell` wrapper runs a resumed agent.
-const SHELLS: [&str; 8] = [
+/// Also `herdr-wake`, whose `shell` wrapper runs a resumed agent. A shell
+/// missing here would itself be taken for a launcher and recorded as the
+/// agent, so a quit would never be seen.
+const SHELLS: &[&str] = &[
     "zsh",
     "bash",
     "sh",
     "dash",
     "fish",
     "ksh",
+    "mksh",
+    "yash",
     "tcsh",
+    "csh",
+    "nu",
+    "xonsh",
+    "elvish",
+    "pwsh",
+    "ion",
+    "osh",
+    "ysh",
     "herdr-wake",
 ];
 
@@ -543,11 +556,6 @@ impl Agent for Kiro {
         if !cwd.is_absolute() {
             return Observation::Ignore("no absolute cwd");
         }
-        if let Some(sf) = read_session(ctx.home, &p.session_id) {
-            if is_subagent(&sf) {
-                return Observation::Ignore("sub-agent");
-            }
-        }
         let Some(ppid) = ctx
             .env
             .get(PPID_ENV)
@@ -564,6 +572,11 @@ impl Agent for Kiro {
         let launch = launch_of(ctx.platform, kiro);
         if event == "prompt" && already_recorded(ctx, &p.session_id, launch.pid) {
             return Observation::Ignore("already recorded");
+        }
+        if let Some(sf) = read_session(ctx.home, &p.session_id) {
+            if is_subagent(&sf) {
+                return Observation::Ignore("sub-agent");
+            }
         }
         Observation::Started {
             session_id: p.session_id,
@@ -592,10 +605,12 @@ impl Agent for Kiro {
         argv.extend(filter_flags(&launch, ctx.cfg));
         argv.push("--resume-id".into());
         argv.push(rec.session_id.clone());
-        let messages = session_dir(ctx.home, &rec.session_id).map(|d| d.join("messages.jsonl"));
-        let tail = messages.as_deref().and_then(read_tail).unwrap_or_default();
-        if interrupted(session.status.as_deref(), &tail, ctx.platform.now_ms()) {
-            argv.push(CONTINUE_PROMPT.into());
+        if ctx.cfg.kiro_continue {
+            let messages = session_dir(ctx.home, &rec.session_id).map(|d| d.join("messages.jsonl"));
+            let tail = messages.as_deref().and_then(read_tail).unwrap_or_default();
+            if interrupted(session.status.as_deref(), &tail, ctx.platform.now_ms()) {
+                argv.push(CONTINUE_PROMPT.into());
+            }
         }
         let mut env = rec.env.clone();
         env.insert(SUPERVISED.into(), "1".into());

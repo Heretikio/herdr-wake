@@ -2,7 +2,7 @@
 // Adapted in part from inlet/herdr-sessions (MIT, see LICENSE-THIRD-PARTY).
 
 // The agents herdr-wake lists, by the key the app's program table uses for them.
-export const AGENTS = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', opencode: 'OpenCode' };
+export const AGENTS = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', opencode: 'OpenCode', 'kiro-cli': 'Kiro CLI' };
 export const harnessName = s => AGENTS[s.program ?? 'claude'] ?? s.program ?? 'Agent';
 // A session id as herdr-wake accepts one in a command: letters, digits, - and _.
 export const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id);

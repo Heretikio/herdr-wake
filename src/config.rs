@@ -31,8 +31,14 @@ pub struct Config {
     /// your Claude usage). False stops that; Claude Code's own recaps and
     /// summaries made earlier still show.
     pub summaries: bool,
+    /// Whether a Kiro CLI session that was cut off mid-turn is resumed with
+    /// the message `continue`. Off by default: herdr-wake otherwise never
+    /// sends anything to a resumed agent, and Kiro records an Esc the same
+    /// way as a restart, so a turn stopped on purpose shortly before can run
+    /// again.
+    pub kiro_continue: bool,
     /// The program to resume an agent with instead of the one recorded, by
-    /// agent name (`claude`, `codex`, `pi`, `opencode`). For agents started
+    /// agent name (`claude`, `codex`, `pi`, `opencode`, `kiro-cli`). For agents started
     /// through a wrapper (a script that sets up the environment, then runs
     /// the agent): the resume goes through the wrapper again. An absolute
     /// path, or one starting with `~/`.
@@ -69,6 +75,7 @@ impl Default for Config {
             exclude_dirs: Vec::new(),
             history_limit: 500,
             summaries: true,
+            kiro_continue: false,
             programs: BTreeMap::new(),
             real_shell: None,
         }

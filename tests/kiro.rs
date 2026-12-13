@@ -231,10 +231,17 @@ fn resume_rebuilds_chat_with_the_session_id() {
 }
 
 #[test]
-fn a_session_lost_mid_turn_resumes_with_continue() {
+fn a_session_lost_mid_turn_resumes_with_continue_only_when_asked() {
     let mut f = Fixture::temp();
     session_file(&f.home, ID, r#"{"status":"in_progress"}"#);
     let rec = record(&f, &[]);
+    match Kiro.resume_plan(&rec, &mut f.ctx()) {
+        Plan::Run { argv, .. } => {
+            assert_eq!(argv.last().map(String::as_str), Some(ID), "{argv:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+    f.cfg.kiro_continue = true;
     match Kiro.resume_plan(&rec, &mut f.ctx()) {
         Plan::Run { argv, .. } => {
             assert_eq!(argv.last().map(String::as_str), Some(CONTINUE_PROMPT))
