@@ -2,6 +2,14 @@
 
 Dated record of what has actually been run. Newest first. Anything not listed here has not been tested.
 
+## 2026-12-12: herdr-wake 0.4.0 (Kiro CLI adapter, `kiro_continue`)
+
+**Machine and versions:** an Apple silicon Mac (macOS 27.2), herdr-core 0.1.23, herdr-wake at the 0.4.0 release commit. Kiro CLI is not installed on this Mac.
+
+- Automated: 838 tests pass on macOS arm64, including the 27 end-to-end cases against a real herdr-core; CI green on macOS arm64 and Linux x86_64.
+- `kiro_continue` (off by default) is covered by unit tests only: with it off a session lost mid-turn resumes without `continue`, with it on it gets `continue`. The real-session runs above (2026-12-06 and 2026-12-08) were made before the setting existed, with `continue` always on.
+- Not run: the reboot matrix, and real Kiro sessions with this release.
+
 ## 2026-12-08: Kiro CLI on macOS, real sessions through a core stop and start
 
 **Machine and versions:** an Apple silicon Mac (macOS 27.2, auto-login off), herdr-core 0.1.23, herdr-app 0.1.18, Kiro CLI 3.7.1 started directly from the shell, herdr-wake from this branch, installed with `install` (LaunchAgent).
